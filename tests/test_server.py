@@ -37,12 +37,20 @@ class StreamCommandTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.streams.video_command("4k")
 
-    def test_audio_uses_wasapi_loopback_and_mp3(self):
+    def test_audio_uses_wasapi_loopback_and_streaming_mp3_options(self):
         command = self.streams.audio_command()
         self.assertIn("wasapi", command)
         self.assertIn("-loopback", command)
         self.assertIn("mp3", command)
         self.assertIn("128k", command)
+        self.assertIn("-flush_packets", command)
+        self.assertIn("-write_xing", command)
+        self.assertIn("default", command)
+
+    def test_audio_device_can_be_configured(self):
+        self.config["audio"]["device"] = "Speakers (High Definition Audio)"
+        self.assertEqual(self.streams.audio_command()[self.streams.audio_command().index("-i") + 1],
+                         "Speakers (High Definition Audio)")
 
     def test_jpeg_parser_handles_noise_and_multiple_frames(self):
         first = b"\xff\xd8first-frame\xff\xd9"
