@@ -594,6 +594,15 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self._send_text(200, "ok\n")
             return
 
+        if path == "/webrtc-test":
+            try:
+                page = (PACKAGE_DIR / "web" / "webrtc-test.html").read_text(encoding="utf-8")
+            except OSError:
+                self._send_text(500, "WebRTC test page is missing.")
+                return
+            self._send_text(200, page, "text/html; charset=utf-8")
+            return
+
 
         if path == "/dlna/device.xml":
             self._send_text(200, self.server.dlna.device_xml(), "text/xml; charset=utf-8")
