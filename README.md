@@ -7,7 +7,7 @@ LocalCast streams your Windows desktop and system audio to a television browser 
 - Full-viewport cinema-style player with a minimal overlay that fades away.
 - Starts video and attempts audio automatically when the TV page loads.
 - Older TV browsers may block audible autoplay. If that happens, select **Start sound** once with the TV remote.
-- Starts at **720p / 60 FPS**. Switch to **1080p / 60 FPS** for sharper output, either 30 FPS profile for a lighter load, or **720p / 15 FPS** for older TV decoders.
+- Starts in **Panasonic mode (480p / 15 FPS)**, a deliberately light MJPEG stream for older TV browsers. Choose 480p / 24 FPS or 720p+ profiles if the TV can handle more.
 - Captures the entire Windows desktop, then scales it to the selected output resolution without cropping; aspect ratio is preserved with letterboxing where needed.
 - Reconnect restarts both streams. Fullscreen is requested automatically where supported; the player fills the browser viewport otherwise.
 - HTTP MJPEG video and HTTP MP3 audio. **RTSP is not implemented and will not be used.**
@@ -25,11 +25,13 @@ LocalCast lists the Windows playback/render devices in the TV player’s **Audio
 
 ## Video performance
 
-720p/60 FPS is the default. 1080p/60 FPS is substantially more demanding; switch to 720p/30 FPS or 720p/15 FPS if capture, Wi-Fi, or the TV decoder stutters. The requested frame rate is a capture target, not a guarantee: actual delivery depends on PC load, network throughput, and TV MJPEG decoding. Actual FPS depends on PC capture/encoding load, Wi-Fi quality, and the TV MJPEG decoder.
+Panasonic mode (480p/15 FPS, JPEG quality 8) is the default because many pre-2015 TV browsers struggle to decode high-resolution MJPEG at high frame rates. Increase quality only if playback remains smooth. 480p/24, 720p/15, and higher profiles are available. The requested frame rate is a capture target, not a guarantee: actual delivery depends on PC load, network throughput, and TV MJPEG decoding. Actual FPS depends on PC capture/encoding load, Wi-Fi quality, and the TV MJPEG decoder.
 
 ## Endpoints
 
 - `/` — full-screen TV player
+- `/video.mjpg?profile=480p15` — Panasonic-friendly 480p / 15 FPS (default)
+- `/video.mjpg?profile=480p24` — 480p / 24 FPS
 - `/video.mjpg?profile=720p60` — 720p / 60 FPS
 - `/video.mjpg?profile=1080p60` — 1080p / 60 FPS
 - `/video.mjpg?profile=720p30` — 720p / 30 FPS
