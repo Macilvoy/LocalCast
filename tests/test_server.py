@@ -56,6 +56,7 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("mp4", command)
         self.assertIn("pipe:1", command)
         self.assertTrue(any("empty_moov" in item for item in command))
+        self.assertEqual(command[command.index("-thread_queue_size") + 1], "2")
 
     def test_h264_command_uses_software_fallback_when_nvenc_unavailable(self):
         self.streams.h264_encoder = lambda: "libx264"
@@ -84,6 +85,7 @@ class StreamCommandTests(unittest.TestCase):
         self.assertEqual(command[command.index("-g") + 1], "60")
         self.assertEqual(command[command.index("-keyint_min") + 1], "60")
         self.assertEqual(command[command.index("-frag_duration") + 1], "200000")
+        self.assertEqual(command[command.index("-thread_queue_size") + 1], "2")
         self.assertNotIn("mpegts", command)
 
     def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
