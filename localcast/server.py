@@ -170,7 +170,7 @@ class StreamProcesses:
         bitrate = str(video.get("bitrate", "2500k" if width <= 854 else "6000k" if width <= 1280 else "12000k"))
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
-            "-f", "gdigrab", "-draw_mouse", "1", "-framerate", str(fps), "-i", "desktop",
+            "-thread_queue_size", "2", "-f", "gdigrab", "-draw_mouse", "1", "-framerate", str(fps), "-i", "desktop",
             "-an", "-vf",
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
@@ -194,7 +194,7 @@ class StreamProcesses:
         sample_rate = int(self.config["audio"]["sample_rate"])
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
-            "-thread_queue_size", "512", "-f", "gdigrab", "-draw_mouse", "1",
+            "-thread_queue_size", "2", "-f", "gdigrab", "-draw_mouse", "1",
             "-framerate", str(fps), "-i", "desktop",
             "-thread_queue_size", "512", "-f", "f32le", "-ar", str(sample_rate),
             "-ac", "2", "-i", "pipe:0",
