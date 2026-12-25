@@ -63,6 +63,13 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("libx264", command)
         self.assertIn("zerolatency", command)
 
+    def test_h264_command_omits_unsupported_scene_threshold(self):
+        self.streams.h264_encoder = lambda: "h264_nvenc"
+        command = self.streams.h264_command("1080p60")
+        self.assertNotIn("-sc_threshold", command)
+        self.assertIn("-g", command)
+        self.assertIn("12000k", command)
+
     def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
         command = self.streams.audio_command()
         self.assertIn("f32le", command)
