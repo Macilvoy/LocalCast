@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import logging
 import shutil
 import socket
 import subprocess
 import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,29 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG = PACKAGE_DIR / "config.json"
 WEB_PAGE = PACKAGE_DIR / "web" / "index.html"
 LOG = logging.getLogger("localcast")
+
+
+@contextmanager
+def _com_apartment():
+    """Initialize COM on the current thread for Windows audio device access."""
+    if __import__("os").name != "nt":
+        yield
+        return
+    ole32 = ctypes.WinDLL("ole32")
+    ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+    ole32.CoInitializeEx.restype = ctypes.c_long
+    ole32.CoUninitialize.argtypes = ()
+    ole32.CoUninitialize.restype = None
+    result = int(ole32.CoInitializeEx(None, 0))  # COINIT_MULTITHREADED
+    unsigned = ctypes.c_uint32(result).value
+    changed_mode = unsigned == 0x80010106  # RPC_E_CHANGED_MODE: already initialized by caller
+    if result < 0 and not changed_mode:
+        raise OSError(f"Windows COM initialization failed: 0x{unsigned:08X}")
+    try:
+        yield
+    finally:
+        if not changed_mode:
+            ole32.CoUninitialize()
 
 
 def load_config(path: Path = DEFAULT_CONFIG) -> dict[str, Any]:
@@ -91,14 +116,20 @@ class StreamProcesses:
             import soundcard as sc
         except ImportError as exc:
             raise RuntimeError("Audio device discovery requires the soundcard package. Run install.bat again.") from exc
-        default = sc.default_speaker()
-        speakers = sc.all_speakers()
-        return {
-            "default": default.name if default else None,
-            "devices": [{"name": item.name, "is_default": bool(default and item.name == default.name)} for item in speakers],
-        }
+        with _com_apartment():
+            default = sc.default_speaker()
+            speakers = sc.all_speakers()
+            return {
+                "default": default.name if default else None,
+                "devices": [{"name": item.name, "is_default": bool(default and item.name == default.name)} for item in speakers],
+            }
 
     def audio_stream(self, device_name: str | None = None):
+        """Keep COM initialized for the full lifetime of the audio generator."""
+        with _com_apartment():
+            yield from self._audio_stream(device_name)
+
+    def _audio_stream(self, device_name: str | None = None):
         """Capture the actual Windows playback mix with WASAPI and encode MP3."""
         try:
             import soundcard as sc
@@ -141,12 +172,13 @@ class StreamProcesses:
 
         def capture_pcm():
             try:
-                with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=1024) as recorder:
-                    while process.poll() is None:
-                        samples = recorder.record(numframes=1024)
-                        if samples is None or len(samples) == 0:
-                            continue
-                        process.stdin.write(samples.astype("float32", copy=False).tobytes())
+                with _com_apartment():
+                    with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=1024) as recorder:
+                        while process.poll() is None:
+                            samples = recorder.record(numframes=1024)
+                            if samples is None or len(samples) == 0:
+                                continue
+                            process.stdin.write(samples.astype("float32", copy=False).tobytes())
             except (BrokenPipeError, OSError):
                 if process.poll() is None:
                     LOG.exception("Audio encoder input pipe failed")
