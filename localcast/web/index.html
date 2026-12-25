@@ -2,66 +2,156 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#080b10">
   <title>LocalCast</title>
   <style>
-    body { margin: 0; padding: 24px; background: #10151d; color: #f4f6f8;
-           font: 20px Arial, sans-serif; text-align: center; }
-    h1 { font-size: 30px; }
-    p { color: #c4ccd6; }
-    button { display: inline-block; margin: 8px; padding: 16px 22px;
-             border: 0; border-radius: 6px; background: #2878d0;
-             color: white; font-size: 19px; }
-    button.stop { background: #555f6d; }
-    #screen { display: block; width: 100%; max-height: 72vh; object-fit: contain;
-              margin: 18px auto 0; background: #000; }
-    #status { min-height: 1.5em; color: #a9d5ff; }
-    audio { width: min(100%, 420px); margin-top: 12px; }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #080b10; color: #f4f7fb; }
+    body { font-family: "Segoe UI", Arial, sans-serif; }
+    #stage { position: fixed; inset: 0; display: grid; place-items: center; background: #05070a; }
+    #screen { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #shade { position: fixed; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(3,7,12,.78), transparent 24%, transparent 70%, rgba(3,7,12,.78)); }
+    #topbar, #bottombar { position: fixed; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 30px; }
+    #topbar { top: 0; }
+    #bottombar { bottom: 0; align-items: end; }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 700; letter-spacing: .3px; }
+    .mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 11px; background: #4c8dff; color: white; font-size: 19px; }
+    #status { color: #d3deed; font-size: 14px; text-shadow: 0 1px 8px #000; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 10px; pointer-events: auto; }
+    button { border: 1px solid rgba(255,255,255,.18); border-radius: 12px; padding: 12px 17px; color: #f7f9fc; background: rgba(22,30,42,.88); font-size: 15px; font-weight: 600; cursor: pointer; }
+    button.primary { background: #347cf6; border-color: #347cf6; }
+    button:focus { outline: 3px solid #9bc1ff; outline-offset: 3px; }
+    #audio { display: none; }
+    #soundHint { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 3; width: min(88vw, 440px); padding: 24px; text-align: center; border: 1px solid rgba(255,255,255,.18); border-radius: 18px; background: rgba(12,18,27,.96); box-shadow: 0 18px 60px #0009; }
+    #soundHint h2 { margin: 0 0 9px; font-size: 21px; }
+    #soundHint p { margin: 0 0 18px; color: #b9c5d5; line-height: 1.5; font-size: 14px; }
+    #soundHint[hidden] { display: none; }
+    .muted { color: #aebbd0; font-size: 12px; }
+    @media (max-width: 650px) {
+      #topbar, #bottombar { padding: 14px; }
+      .brand { font-size: 16px; }
+      #status { max-width: 42vw; font-size: 12px; }
+      button { padding: 10px 12px; font-size: 13px; }
+      .actions { gap: 7px; }
+    }
   </style>
 </head>
 <body>
-  <h1>LocalCast</h1>
-  <p>Stream this PC to your TV over your home network.</p>
-  <div>
-    <button onclick="startVideo('1080p')">Start video · 1080p</button>
-    <button onclick="startVideo('720p')">Start video · 720p</button>
-    <button class="stop" onclick="stopVideo()">Stop video</button>
-  </div>
-  <img id="screen" alt="Desktop stream will appear here">
-  <div>
-    <button onclick="startAudio()">Start system audio</button>
-    <button class="stop" onclick="stopAudio()">Stop audio</button>
-  </div>
-  <audio id="audio" controls></audio>
-  <p id="status">Ready. Choose a video profile, then start audio separately.</p>
+  <main id="stage"><img id="screen" alt="Desktop stream"></main>
+  <div id="shade"></div>
+  <header id="topbar">
+    <div class="brand"><span class="mark">L</span> LocalCast <span class="muted">LIVE</span></div>
+    <div id="status" role="status">Connecting to your PC…</div>
+  </header>
+  <footer id="bottombar">
+    <div class="muted">Full-screen desktop stream</div>
+    <div class="actions">
+      <button id="quality" onclick="toggleQuality()">Quality: 1080p</button>
+      <button onclick="restartStreams()">Reconnect</button>
+      <button class="primary" onclick="enableSound()">Enable sound</button>
+      <button onclick="goFullscreen()">Full screen</button>
+    </div>
+  </footer>
+  <section id="soundHint" hidden>
+    <h2>Turn on TV sound</h2>
+    <p>Your TV browser may block sound until the first remote-control press. Select the button below once to enable system audio.</p>
+    <button class="primary" onclick="enableSound()">Enable sound</button>
+  </section>
+  <audio id="audio" autoplay playsinline></audio>
   <script>
     var screenElement = document.getElementById('screen');
     var audioElement = document.getElementById('audio');
     var statusElement = document.getElementById('status');
-    function startVideo(profile) {
-      screenElement.src = '/video.mjpg?profile=' + profile + '&t=' + new Date().getTime();
-      statusElement.innerHTML = 'Connecting to ' + profile + ' desktop video...';
-    }
-    function stopVideo() {
-      screenElement.src = '';
-      statusElement.innerHTML = 'Video stopped.';
+    var soundHint = document.getElementById('soundHint');
+    var profile = '1080p';
+    var audioStarted = false;
+
+    function startVideo() {
+      screenElement.src = '/video.mjpg?profile=' + profile + '&t=' + Date.now();
+      statusElement.textContent = 'Video connecting · ' + profile;
     }
     function startAudio() {
-      audioElement.src = '/audio.mp3?t=' + new Date().getTime();
-      var result = audioElement.play();
-      if (result && result.catch) {
-        result.catch(function() {
-          statusElement.innerHTML = 'Audio is ready. Press Play on the audio controls.';
+      audioElement.pause();
+      audioElement.src = '/audio.mp3?t=' + Date.now();
+      audioElement.load();
+      var attempt = audioElement.play();
+      if (attempt && attempt.then) {
+        attempt.then(function() {
+          audioStarted = true;
+          soundHint.hidden = true;
+          statusElement.textContent = 'Live · video and system audio';
+        }).catch(function() {
+          audioStarted = false;
+          soundHint.hidden = false;
+          statusElement.textContent = 'Video live · sound needs one remote press';
+        });
+      } else {
+        audioStarted = true;
+        soundHint.hidden = true;
+      }
+    }
+    function enableSound() {
+      if (!audioElement.src) {
+        audioElement.src = '/audio.mp3?t=' + Date.now();
+        audioElement.load();
+      }
+      var attempt = audioElement.play();
+      if (attempt && attempt.then) {
+        attempt.then(function() {
+          audioStarted = true;
+          soundHint.hidden = true;
+          statusElement.textContent = 'Live · video and system audio';
+        }).catch(function() {
+          soundHint.hidden = false;
+          statusElement.textContent = 'The TV browser could not start audio. Check TV volume and PC output.';
         });
       }
-      statusElement.innerHTML = 'Connecting to system audio...';
+      goFullscreen();
     }
     function stopAudio() {
       audioElement.pause();
       audioElement.removeAttribute('src');
       audioElement.load();
-      statusElement.innerHTML = 'Audio stopped.';
+      audioStarted = false;
     }
+    function toggleQuality() {
+      profile = profile === '1080p' ? '720p' : '1080p';
+      document.getElementById('quality').textContent = 'Quality: ' + profile;
+      startVideo();
+    }
+    function restartStreams() {
+      startVideo();
+      startAudio();
+    }
+    function goFullscreen() {
+      var target = document.documentElement;
+      if (target.requestFullscreen) {
+        var result = target.requestFullscreen();
+        if (result && result.catch) result.catch(function() {});
+      } else if (target.webkitRequestFullscreen) {
+        target.webkitRequestFullscreen();
+      }
+    }
+    screenElement.addEventListener('load', function() {
+      statusElement.textContent = 'Video live · starting system audio…';
+    });
+    screenElement.addEventListener('error', function() {
+      statusElement.textContent = 'Video connection lost · select Reconnect';
+    });
+    audioElement.addEventListener('error', function() {
+      statusElement.textContent = 'Audio stream unavailable · check PC audio output and FFmpeg';
+      soundHint.hidden = false;
+    });
+    window.addEventListener('load', function() {
+      startVideo();
+      startAudio();
+      goFullscreen();
+    });
+    // A first remote-control interaction is also an opportunity to unlock autoplay.
+    document.addEventListener('keydown', function() {
+      if (!audioStarted && audioElement.src) enableSound();
+    });
   </script>
 </body>
 </html>
