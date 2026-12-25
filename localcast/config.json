@@ -5,10 +5,22 @@
   "video": {
     "width": 1280,
     "height": 720,
-    "fps": 30,
+    "fps": 60,
     "jpeg_quality": 5
   },
   "video_profiles": {
+    "720p60": {
+      "width": 1280,
+      "height": 720,
+      "fps": 60,
+      "jpeg_quality": 5
+    },
+    "1080p60": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 60,
+      "jpeg_quality": 6
+    },
     "720p30": {
       "width": 1280,
       "height": 720,
