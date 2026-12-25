@@ -270,6 +270,15 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self._send_text(200, "ok\n")
             return
 
+        if path == "/audio-devices":
+            try:
+                devices = self.streams.audio_devices()
+                self._send_text(200, json.dumps(devices), "application/json; charset=utf-8")
+            except Exception as exc:
+                LOG.exception("Unable to enumerate Windows playback devices")
+                self._send_text(503, json.dumps({"error": str(exc)}), "application/json; charset=utf-8")
+            return
+
         if path == "/video.mjpg":
             from urllib.parse import parse_qs
             profile = parse_qs(parsed.query).get("profile", ["720p60"])[0]
