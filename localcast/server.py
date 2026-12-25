@@ -88,9 +88,14 @@ class StreamProcesses:
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "error",
             "-f", "gdigrab", "-draw_mouse", "1", "-framerate", str(int(video["fps"])),
-            "-video_size", f'{int(video["width"])}x{int(video["height"])}',
-            "-i", "desktop", "-an",
-            "-c:v", "mjpeg", "-q:v", str(int(video["jpeg_quality"])), "-threads", "0", "-flush_packets", "1",
+            "-i", "desktop",
+            "-vf", (
+                f'scale={int(video["width"])}:{int(video["height"])}:'
+                "force_original_aspect_ratio=decrease,"
+                f'pad={int(video["width"])}:{int(video["height"])}:(ow-iw)/2:(oh-ih)/2'
+            ),
+            "-an", "-c:v", "mjpeg", "-q:v", str(int(video["jpeg_quality"])),
+            "-threads", "0", "-flush_packets", "1",
             "-f", "image2pipe", "pipe:1",
         ]
 
