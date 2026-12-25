@@ -391,18 +391,34 @@ class StreamProcesses:
             target=drain_errors, name=f"localcast-{kind}-errors", daemon=True
         )
         error_thread.start()
+        started_at = time.monotonic()
         LOG.info("Started %s capture (PID %s)", kind, process.pid)
         requested_stop = False
+        stream_completed = False
+        frame_count = 0
+        first_frame_at = None
         try:
             if kind == "video":
-                yield from self._jpeg_frames(process.stdout)
+                for frame in self._jpeg_frames(process.stdout):
+                    frame_count += 1
+                    if first_frame_at is None:
+                        first_frame_at = time.monotonic()
+                        LOG.info(
+                            "First video frame ready (PID %s, %d bytes, %.3fs after start)",
+                            process.pid, len(frame), first_frame_at - started_at,
+                        )
+                    yield frame
             else:
                 while True:
                     chunk = process.stdout.read(4096)
                     if not chunk:
                         break
                     yield chunk
+            stream_completed = True
         finally:
+            # A closed HTTP response closes this generator. That is different
+            # from FFmpeg reaching EOF on its own and must be visible in logs.
+            client_closed = not stream_completed
             if process.poll() is None:
                 requested_stop = True
                 process.terminate()
@@ -413,9 +429,27 @@ class StreamProcesses:
                     process.wait(timeout=2)
             error_thread.join(timeout=2)
             exit_code = process.poll()
+            elapsed = time.monotonic() - started_at
+            if kind == "video":
+                LOG.info(
+                    "Video stream ended (PID %s, reason=%s, frames=%d, first_frame=%s, "
+                    "duration=%.2fs, ffmpeg_exit=%s, terminated_by_server=%s)",
+                    process.pid,
+                    "client_closed" if client_closed else "ffmpeg_eof",
+                    frame_count,
+                    "yes" if first_frame_at is not None else "no",
+                    elapsed,
+                    exit_code,
+                    requested_stop,
+                )
+                if frame_count == 0:
+                    LOG.error(
+                        "Video capture produced zero JPEG frames (PID %s, duration %.2fs, exit code %s)",
+                        process.pid, elapsed, exit_code,
+                    )
             if exit_code not in (0, None) and not requested_stop:
                 LOG.error("FFmpeg %s capture exited unexpectedly with code %s", kind, exit_code)
-            else:
+            elif kind != "video":
                 LOG.info("Stopped %s capture (exit code %s)", kind, exit_code)
 
     @staticmethod
