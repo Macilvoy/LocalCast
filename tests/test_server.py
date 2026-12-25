@@ -13,7 +13,7 @@ class StreamCommandTests(unittest.TestCase):
         self.config = {
             "ffmpeg": "ffmpeg",
             "video": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
-            "video_profiles": {
+            "video_profiles": {\n                "480p15": {"width": 854, "height": 480, "fps": 15, "jpeg_quality": 8},
                 "480p15": {"width": 854, "height": 480, "fps": 15, "jpeg_quality": 8},
                 "480p24": {"width": 854, "height": 480, "fps": 24, "jpeg_quality": 8},
                 "720p60": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
@@ -44,6 +44,15 @@ class StreamCommandTests(unittest.TestCase):
     def test_unknown_profile_is_rejected(self):
         with self.assertRaises(ValueError):
             self.streams.video_command("4k")
+
+    def test_h264_command_is_fragmented_baseline_mp4(self):
+        command = self.streams.h264_command("480p15")
+        self.assertIn("libx264", command)
+        self.assertIn("baseline", command)
+        self.assertIn("yuv420p", command)
+        self.assertIn("mp4", command)
+        self.assertIn("pipe:1", command)
+        self.assertTrue(any("empty_moov" in item for item in command))
 
     def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
         command = self.streams.audio_command()
@@ -129,7 +138,7 @@ class LocalCastHttpTests(unittest.TestCase):
         response = self.connection.getresponse()
         self.assertEqual(response.status, 404)
 
-    def test_default_video_profile_is_720p60(self):
+    def test_default_video_profile_is_480p15(self):
         profile = self.server.streams.video_command()
         self.assertIn("scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2", profile)
         self.assertIn("15", profile)
