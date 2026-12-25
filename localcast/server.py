@@ -740,6 +740,27 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             "/dlna/control/content-directory": "content-directory",
             "/dlna/control/connection-manager": "connection-manager",
         }
+        if parsed.path == "/webrtc/offer":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 1_000_000:
+                    self._send_text(413, "Invalid WebRTC offer size")
+                    return
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                offer_sdp = str(payload.get("sdp", ""))
+                offer_type = str(payload.get("type", "offer"))
+                if offer_type != "offer" or not offer_sdp or len(offer_sdp) > 900_000:
+                    self._send_text(400, "A valid WebRTC SDP offer is required")
+                    return
+                answer = self.server.webrtc.create_answer(offer_sdp, offer_type)
+                self._send_text(200, json.dumps(answer), "application/json; charset=utf-8")
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                self._send_text(400, f"Invalid WebRTC offer: {exc}")
+            except Exception as exc:
+                LOG.exception("WebRTC negotiation failed")
+                self._send_text(503, f"WebRTC negotiation failed: {exc}")
+            return
+
         service = services.get(parsed.path)
         if service is None:
             self._send_text(404, "Not found")
@@ -830,9 +851,17 @@ class LocalCastServer(ThreadingHTTPServer):
     def __init__(self, address, handler, config):
         super().__init__(address, handler)
         self.streams = StreamProcesses(config)
+        from .webrtc import WebRtcTestService
+        self.webrtc = WebRtcTestService()
         from .dlna import DlnaMediaServer
         dlna_host = preferred_local_address() or "127.0.0.1"
         self.dlna = DlnaMediaServer(dlna_host, self.server_port)
+
+    def server_close(self):
+        try:
+            self.webrtc.close()
+        finally:
+            super().server_close()
 
 
 def main() -> int:
