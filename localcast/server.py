@@ -79,7 +79,7 @@ class StreamProcesses:
                 "or set its full path in localcast/config.json."
             )
 
-    def video_command(self, profile: str = "720p60") -> list[str]:
+    def video_command(self, profile: str = "480p15") -> list[str]:
         profiles = self.config.get("video_profiles", {})
         if profile not in profiles:
             raise ValueError(f"Unknown video profile: {profile}")
@@ -325,7 +325,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
 
         if path == "/video.mjpg":
             from urllib.parse import parse_qs
-            profile = parse_qs(parsed.query).get("profile", ["720p60"])[0]
+            profile = parse_qs(parsed.query).get("profile", ["480p15"])[0]
             try:
                 command = self.streams.video_command(profile)
                 self.streams.check_ffmpeg()
