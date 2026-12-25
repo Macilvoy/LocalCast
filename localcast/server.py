@@ -6,6 +6,7 @@ import logging
 import shutil
 import socket
 import subprocess
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -53,7 +54,7 @@ class StreamProcesses:
                 "or set its full path in localcast/config.json."
             )
 
-    def video_command(self, profile: str = "720p30") -> list[str]:
+    def video_command(self, profile: str = "720p60") -> list[str]:
         profiles = self.config.get("video_profiles", {})
         if profile not in profiles:
             raise ValueError(f"Unknown video profile: {profile}")
@@ -69,17 +70,103 @@ class StreamProcesses:
         ]
 
     def audio_command(self) -> list[str]:
+        """Encode float PCM from the native WASAPI loopback capture into MP3.
+
+        FFmpeg's upstream Windows input devices do not include a native WASAPI
+        loopback input. soundcard opens the Windows render endpoint in loopback
+        mode; FFmpeg is used only for MP3 encoding.
+        """
         audio = self.config["audio"]
-        device = str(audio.get("device", "default"))
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
-            "-thread_queue_size", "512",
-            "-f", "wasapi", "-loopback", "1", "-i", device,
-            "-vn", "-ac", "2", "-ar", str(int(audio["sample_rate"])),
-            "-c:a", "libmp3lame", "-b:a", str(audio["bitrate"]),
-            "-flush_packets", "1", "-write_xing", "0", "-id3v2_version", "0",
-            "-f", "mp3", "pipe:1",
+            "-f", "f32le", "-ar", str(int(audio["sample_rate"])), "-ac", "2",
+            "-i", "pipe:0", "-vn", "-c:a", "libmp3lame",
+            "-b:a", str(audio["bitrate"]), "-flush_packets", "1",
+            "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1",
         ]
+
+    def audio_stream(self):
+        """Capture the actual Windows playback mix with WASAPI and encode MP3."""
+        try:
+            import soundcard as sc
+        except ImportError as exc:
+            raise RuntimeError(
+                "System-audio capture dependency is missing. Run install.bat again "
+                "or install the project with: python -m pip install -e ."
+            ) from exc
+
+        audio = self.config["audio"]
+        sample_rate = int(audio["sample_rate"])
+        requested_device = str(audio.get("device", "default"))
+        speakers = sc.all_speakers()
+        if requested_device.casefold() == "default":
+            speaker = sc.default_speaker()
+        else:
+            speaker = next((item for item in speakers if item.name == requested_device), None)
+            if speaker is None:
+                names = ", ".join(item.name for item in speakers) or "(none found)"
+                raise RuntimeError(
+                    f'Playback device "{requested_device}" was not found. '
+                    f"Available output devices: {names}"
+                )
+        if speaker is None:
+            raise RuntimeError("Windows has no default playback device. Connect/select speakers first.")
+        loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
+        command = self.audio_command()
+        self.check_ffmpeg()
+        process = subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, bufsize=0,
+        )
+        assert process.stdin is not None and process.stdout is not None and process.stderr is not None
+
+        def drain_errors():
+            for raw_line in iter(process.stderr.readline, b""):
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if line:
+                    LOG.warning("FFmpeg audio encoder: %s", line)
+
+        def capture_pcm():
+            try:
+                with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=1024) as recorder:
+                    while process.poll() is None:
+                        samples = recorder.record(numframes=1024)
+                        if samples is None or len(samples) == 0:
+                            continue
+                        process.stdin.write(samples.astype("float32", copy=False).tobytes())
+            except (BrokenPipeError, OSError):
+                if process.poll() is None:
+                    LOG.exception("Audio encoder input pipe failed")
+            except Exception:
+                LOG.exception("Windows WASAPI loopback capture failed")
+            finally:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
+
+        error_thread = threading.Thread(target=drain_errors, name="localcast-audio-errors", daemon=True)
+        capture_thread = threading.Thread(target=capture_pcm, name="localcast-wasapi-loopback", daemon=True)
+        error_thread.start()
+        capture_thread.start()
+        LOG.info("Started WASAPI loopback capture from %s (PID %s)", speaker.name, process.pid)
+        try:
+            while True:
+                chunk = process.stdout.read(4096)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+            capture_thread.join(timeout=2)
+            error_thread.join(timeout=2)
+            LOG.info("Stopped WASAPI loopback capture")
 
     def stream(self, command: list[str], kind: str):
         self.check_ffmpeg()
@@ -187,15 +274,39 @@ class LocalCastHandler(BaseHTTPRequestHandler):
 
         if path == "/audio.mp3":
             try:
-                command = self.streams.audio_command()
                 self.streams.check_ffmpeg()
-            except (KeyError, RuntimeError) as exc:
-                self._send_text(500, str(exc))
+                audio_chunks = self.streams.audio_stream()
+                first_chunk = next(audio_chunks, None)
+                if first_chunk is None:
+                    self._send_text(503, "Audio capture produced no data. Check the LocalCast console for the WASAPI error.")
+                    return
+            except (KeyError, RuntimeError, OSError, StopIteration) as exc:
+                self._send_text(503, str(exc))
                 return
-            self._stream_response("audio/mpeg", command, "audio", multipart=False)
+            self._stream_audio_response(audio_chunks, first_chunk)
             return
 
         self._send_text(404, "Not found")
+
+    def _stream_audio_response(self, chunks, first_chunk: bytes):
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/mpeg")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            self.wfile.write(first_chunk)
+            self.wfile.flush()
+            for payload in chunks:
+                self.wfile.write(payload)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            LOG.debug("audio client disconnected")
+        except OSError as exc:
+            LOG.warning("audio stream ended: %s", exc)
+        finally:
+            self.close_connection = True
 
     def _stream_response(self, content_type: str, command: list[str], kind: str, multipart: bool):
         self.send_response(200)
