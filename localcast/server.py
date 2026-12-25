@@ -66,6 +66,22 @@ def local_addresses() -> list[str]:
     return sorted(found)
 
 
+def preferred_local_address() -> str | None:
+    """Choose the interface Windows routes multicast discovery through."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("239.255.255.250", 1900))
+        address = probe.getsockname()[0]
+        if address and not address.startswith("127."):
+            return address
+    except OSError:
+        pass
+    finally:
+        probe.close()
+    addresses = local_addresses()
+    return addresses[0] if addresses else None
+
+
 class StreamProcesses:
     """Runs one FFmpeg process per connected stream client."""
 
@@ -534,6 +550,18 @@ class LocalCastHandler(BaseHTTPRequestHandler):
         self._send_text(404, "Not found")
 
 
+    def do_HEAD(self):
+        if urlsplit(self.path).path == "/dlna/live.ts":
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mpeg")
+            self.send_header("Accept-Ranges", "none")
+            self.send_header("transferMode.dlna.org", "Streaming")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            return
+        self.send_response(404)
+        self.end_headers()
+
     def do_POST(self):
         parsed = urlsplit(self.path)
         services = {
@@ -620,8 +648,7 @@ class LocalCastServer(ThreadingHTTPServer):
         super().__init__(address, handler)
         self.streams = StreamProcesses(config)
         from .dlna import DlnaMediaServer
-        addresses = local_addresses()
-        dlna_host = addresses[0] if addresses else "127.0.0.1"
+        dlna_host = preferred_local_address() or "127.0.0.1"
         self.dlna = DlnaMediaServer(dlna_host, self.server_port)
 
 
