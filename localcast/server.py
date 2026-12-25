@@ -178,13 +178,20 @@ class StreamProcesses:
         def capture_pcm():
             try:
                 with _com_apartment():
-                    with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=1024) as recorder:
+                    # Larger reads reduce Python wakeups and help avoid WASAPI
+                    # discontinuities when Windows briefly schedules other work.
+                    with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=4096) as recorder:
                         while process.poll() is None:
-                            samples = recorder.record(numframes=1024)
+                            samples = recorder.record(numframes=4096)
                             if samples is None or len(samples) == 0:
                                 continue
                             process.stdin.write(samples.astype("float32", copy=False).tobytes())
-            except (BrokenPipeError, OSError):
+            except BrokenPipeError:
+                # The HTTP client may have disconnected and the encoder is
+                # being shut down by the stream generator. This is expected.
+                if process.poll() is None:
+                    LOG.warning("Audio encoder closed its input while capture was active")
+            except OSError:
                 if process.poll() is None:
                     LOG.exception("Audio encoder input pipe failed")
             except Exception:
