@@ -6,55 +6,39 @@
     "width": 854,
     "height": 480,
     "fps": 15,
-    "jpeg_quality": 8
+    "jpeg_quality": 8,
+    "h264_encoder": "auto"
   },
   "video_profiles": {
-    "480p15": {
-      "width": 854,
-      "height": 480,
-      "fps": 15,
-      "jpeg_quality": 8
-    },
-    "480p24": {
-      "width": 854,
-      "height": 480,
-      "fps": 24,
-      "jpeg_quality": 8
+    "1080p60": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 60,
+      "bitrate": "12000k"
     },
     "720p60": {
       "width": 1280,
       "height": 720,
       "fps": 60,
-      "jpeg_quality": 5
+      "bitrate": "6000k"
     },
-    "1080p60": {
-      "width": 1920,
-      "height": 1080,
-      "fps": 60,
-      "jpeg_quality": 6
+    "480p24": {
+      "width": 854,
+      "height": 480,
+      "fps": 24,
+      "bitrate": "2500k"
     },
-    "720p30": {
-      "width": 1280,
-      "height": 720,
-      "fps": 30,
-      "jpeg_quality": 5
-    },
-    "1080p30": {
-      "width": 1920,
-      "height": 1080,
-      "fps": 30,
-      "jpeg_quality": 6
-    },
-    "720p15": {
-      "width": 1280,
-      "height": 720,
+    "480p15": {
+      "width": 854,
+      "height": 480,
       "fps": 15,
-      "jpeg_quality": 5
+      "bitrate": "1800k"
     },
     "360p12": {
       "width": 640,
       "height": 360,
       "fps": 12,
+      "bitrate": "900k",
       "jpeg_quality": 14
     }
   },
