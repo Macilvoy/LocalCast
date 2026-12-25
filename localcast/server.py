@@ -183,7 +183,10 @@ class StreamProcesses:
             )
             if speaker is None:
                 raise RuntimeError(f'Playback device "{requested}" was not found.')
-            loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
+            # soundcard device properties are resolved lazily through COM.
+            # Preserve the name while this request thread's COM apartment is active.
+            speaker_name = speaker.name
+            loopback = sc.get_microphone(id=speaker_name, include_loopback=True)
         self.check_ffmpeg()
         process = subprocess.Popen(
             self.av_command(profile), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -220,7 +223,7 @@ class StreamProcesses:
         capture = threading.Thread(target=capture_pcm, name="localcast-dlna-audio", daemon=True)
         errors.start()
         capture.start()
-        LOG.info("Started DLNA H.264/AAC capture (PID %s, audio device %s)", process.pid, speaker.name)
+        LOG.info("Started DLNA H.264/AAC capture (PID %s, audio device %s)", process.pid, speaker_name)
         try:
             while True:
                 chunk = process.stdout.read(16 * 1024)
@@ -304,7 +307,9 @@ class StreamProcesses:
                     )
             if speaker is None:
                 raise RuntimeError("Windows has no default playback device. Connect/select speakers first.")
-            loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
+            # Keep all lazy soundcard property access inside the COM apartment.
+            speaker_name = speaker.name
+            loopback = sc.get_microphone(id=speaker_name, include_loopback=True)
         command = self.audio_command()
         self.check_ffmpeg()
         process = subprocess.Popen(
@@ -350,7 +355,7 @@ class StreamProcesses:
         capture_thread = threading.Thread(target=capture_pcm, name="localcast-wasapi-loopback", daemon=True)
         error_thread.start()
         capture_thread.start()
-        LOG.info("Started WASAPI loopback capture from %s (PID %s)", speaker.name, process.pid)
+        LOG.info("Started WASAPI loopback capture from %s (PID %s)", speaker_name, process.pid)
         try:
             while True:
                 chunk = process.stdout.read(4096)
@@ -372,10 +377,22 @@ class StreamProcesses:
     def stream(self, command: list[str], kind: str):
         self.check_ffmpeg()
         process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0
         )
-        assert process.stdout is not None
+        assert process.stdout is not None and process.stderr is not None
+
+        def drain_errors():
+            for raw_line in iter(process.stderr.readline, b""):
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if line:
+                    LOG.warning("FFmpeg %s capture: %s", kind, line)
+
+        error_thread = threading.Thread(
+            target=drain_errors, name=f"localcast-{kind}-errors", daemon=True
+        )
+        error_thread.start()
         LOG.info("Started %s capture (PID %s)", kind, process.pid)
+        requested_stop = False
         try:
             if kind == "video":
                 yield from self._jpeg_frames(process.stdout)
@@ -387,13 +404,19 @@ class StreamProcesses:
                     yield chunk
         finally:
             if process.poll() is None:
+                requested_stop = True
                 process.terminate()
                 try:
                     process.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=2)
-            LOG.info("Stopped %s capture", kind)
+            error_thread.join(timeout=2)
+            exit_code = process.poll()
+            if exit_code not in (0, None) and not requested_stop:
+                LOG.error("FFmpeg %s capture exited unexpectedly with code %s", kind, exit_code)
+            else:
+                LOG.info("Stopped %s capture (exit code %s)", kind, exit_code)
 
     @staticmethod
     def _jpeg_frames(pipe):
