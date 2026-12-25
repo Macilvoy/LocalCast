@@ -5,11 +5,7 @@ import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 
-from localcast.server import (
-    LocalCastHandler,
-    LocalCastServer,
-    StreamProcesses,
-)
+from localcast.server import LocalCastHandler, LocalCastServer, StreamProcesses
 
 
 class StreamCommandTests(unittest.TestCase):
@@ -44,7 +40,7 @@ class StreamCommandTests(unittest.TestCase):
     def test_audio_uses_wasapi_loopback_and_mp3(self):
         command = self.streams.audio_command()
         self.assertIn("wasapi", command)
-        self.assertIn("loopback", command)
+        self.assertIn("-loopback", command)
         self.assertIn("mp3", command)
         self.assertIn("128k", command)
 
