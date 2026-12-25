@@ -4,6 +4,7 @@ import html
 import logging
 import socket
 import threading
+import time
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -212,9 +213,40 @@ class DlnaMediaServer:
             self._thread.join(timeout=2)
             self._thread = None
 
+    def _notify(self, nts: str) -> None:
+        if self._socket is None:
+            return
+        targets = [
+            ("upnp:rootdevice", self.udn + "::upnp:rootdevice"),
+            (self.udn, self.udn),
+            (DEVICE_TYPE, self.udn + "::" + DEVICE_TYPE),
+            (CONTENT_TYPE, self.udn + "::" + CONTENT_TYPE),
+            (CONNECTION_TYPE, self.udn + "::" + CONNECTION_TYPE),
+        ]
+        for target, usn in targets:
+            message = (
+                "NOTIFY * HTTP/1.1\\r\\n"
+                f"HOST: {SSDP_GROUP}:{SSDP_PORT}\\r\\n"
+                "CACHE-CONTROL: max-age=120\\r\\n"
+                f"LOCATION: {self.base_url}/dlna/device.xml\\r\\n"
+                f"NT: {target}\\r\\n"
+                f"NTS: {nts}\\r\\n"
+                'SERVER: Windows/10 UPnP/1.1 LocalCast/0.6\\r\\n'
+                f"USN: {usn}\\r\\n\\r\\n"
+            )
+            try:
+                self._socket.sendto(message.encode("utf-8"), (SSDP_GROUP, SSDP_PORT))
+            except OSError:
+                LOG.debug("Unable to send SSDP %s notification", nts, exc_info=True)
+                return
+
     def _serve_ssdp(self) -> None:
         assert self._socket is not None
+        last_notify = 0.0
         while not self._stop.is_set():
+            if time.monotonic() - last_notify >= 30:
+                self._notify("ssdp:alive")
+                last_notify = time.monotonic()
             try:
                 payload, sender = self._socket.recvfrom(4096)
             except socket.timeout:
@@ -231,8 +263,7 @@ class DlnaMediaServer:
                     headers[key.strip().casefold()] = value.strip()
             target = headers.get("st", "ssdp:all")
             advertised = {
-                "upnp:rootdevice": f"{self.udn}::upnp:rootdevice",
-                "uuid": self.udn,
+                "upnp:rootdevice": "upnp:rootdevice",
                 self.udn: self.udn,
                 DEVICE_TYPE: DEVICE_TYPE,
                 CONTENT_TYPE: CONTENT_TYPE,
@@ -249,7 +280,7 @@ class DlnaMediaServer:
                     f"LOCATION: {self.base_url}/dlna/device.xml\r\n"
                     'SERVER: Windows/10 UPnP/1.1 LocalCast/0.6\r\n'
                     f"ST: {st}\r\n"
-                    f"USN: {self.udn}::{st}\r\n\r\n"
+                    f"USN: {self.udn if st == self.udn or st == 'upnp:rootdevice' else self.udn + '::' + st}\r\n\r\n"
                 )
                 try:
                     self._socket.sendto(response.encode("utf-8"), sender)
