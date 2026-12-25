@@ -55,16 +55,16 @@ class StreamProcesses:
 
     def video_command(self, profile: str = "1080p") -> list[str]:
         profiles = self.config.get("video_profiles", {})
-        if profile not in profiles and profile != "1080p":
+        if profile not in profiles:
             raise ValueError(f"Unknown video profile: {profile}")
         video = dict(self.config["video"])
         video.update(profiles.get(profile, {}))
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "error",
-            "-f", "gdigrab", "-framerate", str(int(video["fps"])),
+            "-f", "gdigrab", "-draw_mouse", "1", "-framerate", str(int(video["fps"])),
             "-video_size", f'{int(video["width"])}x{int(video["height"])}',
             "-i", "desktop", "-an",
-            "-c:v", "mjpeg", "-q:v", str(int(video["jpeg_quality"])),
+            "-c:v", "mjpeg", "-q:v", str(int(video["jpeg_quality"])), "-threads", "0", "-flush_packets", "1",
             "-f", "image2pipe", "pipe:1",
         ]
 
@@ -76,7 +76,7 @@ class StreamProcesses:
             "-thread_queue_size", "512",
             "-f", "wasapi", "-loopback", "1", "-i", device,
             "-vn", "-ac", "2", "-ar", str(int(audio["sample_rate"])),
-            "-b:a", str(audio["bitrate"]),
+            "-c:a", "libmp3lame", "-b:a", str(audio["bitrate"]),
             "-flush_packets", "1", "-write_xing", "0", "-id3v2_version", "0",
             "-f", "mp3", "pipe:1",
         ]
