@@ -81,6 +81,9 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("mp4", command)
         self.assertIn("pipe:1", command)
         self.assertTrue(any("empty_moov" in item for item in command))
+        self.assertEqual(command[command.index("-g") + 1], "60")
+        self.assertEqual(command[command.index("-keyint_min") + 1], "60")
+        self.assertEqual(command[command.index("-frag_duration") + 1], "200000")
         self.assertNotIn("mpegts", command)
 
     def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
