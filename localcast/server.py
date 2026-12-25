@@ -259,7 +259,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
 
         if path == "/video.mjpg":
             from urllib.parse import parse_qs
-            profile = parse_qs(parsed.query).get("profile", ["720p30"])[0]
+            profile = parse_qs(parsed.query).get("profile", ["720p60"])[0]
             try:
                 command = self.streams.video_command(profile)
                 self.streams.check_ffmpeg()
