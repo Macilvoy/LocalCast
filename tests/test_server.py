@@ -168,6 +168,32 @@ class LocalCastHttpTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(response.read(), b"ok\n")
 
+    def test_webrtc_test_page_is_served(self):
+        self.connection.request("GET", "/webrtc-test")
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertIn("text/html", response.getheader("Content-Type"))
+        body = response.read()
+        self.assertIn(b"WebRTC loopback test", body)
+        self.assertIn(b"RTCPeerConnection", body)
+
+    def test_webrtc_offer_returns_server_answer(self):
+        self.server.webrtc.create_answer = lambda sdp, offer_type: {
+            "type": "answer", "sdp": "v=0\\r\\n"
+        }
+        import json
+        body = json.dumps({"type": "offer", "sdp": "v=0\\r\\n"}).encode()
+        self.connection.request("POST", "/webrtc/offer", body, {"Content-Type": "application/json"})
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(json.loads(response.read()), {"type": "answer", "sdp": "v=0\\r\\n"})
+
+    def test_webrtc_offer_rejects_invalid_payload(self):
+        body = b'{"type":"answer","sdp":"not-an-offer"}'
+        self.connection.request("POST", "/webrtc/offer", body, {"Content-Type": "application/json"})
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 400)
+
     def test_unknown_path(self):
         self.connection.request("GET", "/missing")
         response = self.connection.getresponse()
