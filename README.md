@@ -7,10 +7,10 @@ LocalCast streams your Windows desktop and system audio to a television over you
 - The intended browser playback path is **1080p / 60 FPS H.264**, delivered as fragmented MP4 through Media Source Extensions (MSE) when the TV browser supports it.
 - FFmpeg probes the local encoder at runtime and prefers NVIDIA NVENC H.264 hardware encoding; it falls back to low-latency CPU H.264 if NVENC is unavailable.
 - The browser player attempts 1080p60 first. If MSE/H.264 is unsupported, it explicitly falls back to the MJPEG compatibility path at 480p15 and reports that fallback in the player.
-- Older TV browsers may block audible autoplay. If that happens, select **Start sound** once with the TV remote.
+- Audio is enabled after the first interaction with the player; the stream itself starts muted for autoplay compatibility.
 - Captures the entire Windows desktop, scales without cropping, and preserves aspect ratio with letterboxing where needed.
 - Browser playback uses one fragmented-MP4 Media Source Extensions stream containing H.264 video and AAC system audio, so the TV decodes synchronized audio/video through a single media element.
-- The **Start sound** control unmutes that combined stream after the TV remote supplies a user gesture. The audio output selector restarts the combined capture using the selected Windows playback device.
+- The first interaction unmutes the combined stream.
 - Reconnect restarts the streams. Fullscreen is requested automatically where supported.
 
 ## Panasonic Audio Video Sharing (DLNA)
@@ -25,17 +25,17 @@ DLNA discovery uses UDP multicast port 1900; media playback uses the configured 
 
 Windows 10/11, Python 3.11+, FFmpeg with `gdigrab` and `libmp3lame`, and PC/TV on the same LAN. LocalCast uses the `soundcard` Python package for native Windows WASAPI loopback capture; FFmpeg only encodes the captured PCM as MP3. Install FFmpeg from [ffmpeg.org](https://ffmpeg.org/download.html) and add it to PATH.
 
-Run `install.bat`, then `start-localcast.bat`, and open the printed LAN URL on the TV. If autoplay is blocked, select **Start sound** once. Allow Windows Firewall access on **Private networks only**.
+Run `install.bat`, then `start-localcast.bat`, and open the printed LAN URL on the TV. Allow Windows Firewall access on **Private networks only**.
 
 ## Audio troubleshooting
 
-LocalCast lists the Windows playback/render devices in the TV player’s **Audio output** selector. Choose the PC speakers, HDMI output, TV audio device, or another available Windows output; changing the selection restarts audio capture using that device. The default Windows output is preselected. Capture uses native WASAPI loopback, then encodes it as MP3. Windows must be actively playing through the selected output. You can also set `audio.device` in `localcast/config.json` to a device name as the startup default. Audio is MP3 at 192 kbps / 48 kHz. If capture cannot start, the server returns an HTTP error and logs the cause instead of silently serving an empty stream. Some older TV browsers may not support continuous MP3 streams reliably.
+LocalCast captures the current Windows default playback device using native WASAPI loopback and encodes synchronized AAC audio in the combined H.264/AAC browser stream. Windows must be actively playing through the selected output. If capture cannot start, the server logs the cause instead of silently serving an empty stream.
 
 ## Video performance and compatibility
 
 The default target is 1920×1080 at 60 FPS using H.264 at a controlled 12 Mbps video bitrate. The server probes whether FFmpeg can actually use the NVIDIA NVENC hardware encoder, then selects NVENC for low-latency encoding or falls back to libx264 if the probe fails. NVENC is preferred on systems such as a GTX 1650 because real-time 1080p60 CPU encoding can be unnecessarily expensive. Encoder availability and GPU/driver initialization are checked by a one-frame runtime probe; logs state which encoder was selected.
 
-The browser path uses fragmented MP4 over HTTP and Media Source Extensions. One FFmpeg process receives desktop capture and WASAPI loopback PCM, encodes H.264 + AAC, and muxes both tracks into the same fMP4 timeline. Changing quality or the selected audio output restarts this combined session; the browser no longer needs to run a second MP3 playback pipeline. Browser MediaSource sessions are generation-guarded so delayed events from a previous quality cannot take over the new stream, and old buffered video is trimmed to keep memory bounded. The TV browser must support MSE with H.264 Baseline at the selected profile/level. If it does not, LocalCast falls back to the legacy MJPEG compatibility stream at 480p15; this fallback is deliberately not presented as equivalent quality. The TV's actual browser support must be confirmed on the television itself.
+The browser path uses fragmented MP4 over HTTP and Media Source Extensions. One FFmpeg process receives desktop capture and WASAPI loopback PCM, encodes H.264 + AAC, and muxes both tracks into the same fMP4 timeline. Changing quality restarts this combined session; the browser no longer needs to run a second MP3 playback pipeline. Browser MediaSource sessions are generation-guarded. The fetch reader applies backpressure: it waits for each append and pauses network reads whenever more than about 1.25 seconds of media is buffered ahead, preventing an unbounded JavaScript queue and allowing TCP backpressure to reach FFmpeg. Old decoded media is trimmed behind the playhead. The browser stream uses 200 ms MP4 fragments and a one-second keyframe interval to reduce startup and recovery delay. The TV browser must support MSE with H.264 Baseline at the selected profile/level. If it does not, LocalCast falls back to the legacy MJPEG compatibility stream at 480p15; this fallback is deliberately not presented as equivalent quality. The TV's actual browser support must be confirmed on the television itself.
 
 The DLNA live item also emits H.264/AAC MPEG-TS, defaulting to 1080p60. DLNA playback remains dependent on the TV accepting a live, indefinite HTTP resource. Cloudflare Tunnel is not the recommended video transport: use the direct private LAN address for the TV so the stream avoids an Internet relay. Keep the PC and TV on the same non-guest network and allow TCP 8765 plus UDP 1900 through Windows Firewall.
 
