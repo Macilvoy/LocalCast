@@ -1,11 +1,70 @@
-import json
+import io
 import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 
-from localcast.server import LocalCastHandler, LocalCastServer
+from localcast.server import (
+    LocalCastHandler,
+    LocalCastServer,
+    StreamProcesses,
+)
+
+
+class StreamCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.config = {
+            "ffmpeg": "ffmpeg",
+            "video": {"width": 1920, "height": 1080, "fps": 15, "jpeg_quality": 7},
+            "video_profiles": {
+                "1080p": {"width": 1920, "height": 1080, "fps": 15},
+                "720p": {"width": 1280, "height": 720, "fps": 10},
+            },
+            "audio": {"bitrate": "128k", "sample_rate": 44100},
+        }
+        self.streams = StreamProcesses(self.config)
+
+    def test_1080p_command(self):
+        command = self.streams.video_command("1080p")
+        self.assertIn("1920x1080", command)
+        self.assertIn("15", command)
+        self.assertIn("gdigrab", command)
+        self.assertIn("mjpeg", command)
+
+    def test_720p_command(self):
+        command = self.streams.video_command("720p")
+        self.assertIn("1280x720", command)
+        self.assertIn("10", command)
+
+    def test_unknown_profile_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.streams.video_command("4k")
+
+    def test_audio_uses_wasapi_loopback_and_mp3(self):
+        command = self.streams.audio_command()
+        self.assertIn("wasapi", command)
+        self.assertIn("loopback", command)
+        self.assertIn("mp3", command)
+        self.assertIn("128k", command)
+
+    def test_jpeg_parser_handles_noise_and_multiple_frames(self):
+        first = b"\xff\xd8first-frame\xff\xd9"
+        second = b"\xff\xd8second-frame\xff\xd9"
+        frames = list(StreamProcesses._jpeg_frames(io.BytesIO(b"noise" + first + b"gap" + second)))
+        self.assertEqual(frames, [first, second])
+
+    def test_jpeg_parser_handles_marker_split_across_reads(self):
+        class ChunkReader:
+            def __init__(self, chunks):
+                self.chunks = iter(chunks)
+
+            def read(self, _size):
+                return next(self.chunks, b"")
+
+        frame = b"\xff\xd8content\xff\xd9"
+        chunks = [b"junk\xff", b"\xd8content\xff", b"\xd9"]
+        self.assertEqual(list(StreamProcesses._jpeg_frames(ChunkReader(chunks))), [frame])
 
 
 class LocalCastHttpTests(unittest.TestCase):
@@ -20,7 +79,11 @@ class LocalCastHttpTests(unittest.TestCase):
 
         config = {
             "ffmpeg": "ffmpeg",
-            "video": {"width": 1280, "height": 720, "fps": 10, "jpeg_quality": 7},
+            "video": {"width": 1920, "height": 1080, "fps": 15, "jpeg_quality": 7},
+            "video_profiles": {
+                "1080p": {"width": 1920, "height": 1080, "fps": 15},
+                "720p": {"width": 1280, "height": 720, "fps": 10},
+            },
             "audio": {"bitrate": "128k", "sample_rate": 44100},
         }
         self.server = LocalCastServer(("127.0.0.1", 0), LocalCastHandler, config)
@@ -54,6 +117,12 @@ class LocalCastHttpTests(unittest.TestCase):
         self.connection.request("GET", "/missing")
         response = self.connection.getresponse()
         self.assertEqual(response.status, 404)
+
+    def test_invalid_video_profile_returns_bad_request(self):
+        self.connection.request("GET", "/video.mjpg?profile=4k")
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 400)
+        self.assertIn(b"Unknown video profile", response.read())
 
 
 if __name__ == "__main__":
