@@ -8,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import threading
+import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -122,6 +123,101 @@ class StreamProcesses:
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
             "-frag_duration", "1000000", "-f", "mp4", "pipe:1",
         ]
+
+
+    def av_command(self, profile: str = "480p15") -> list[str]:
+        """Encode desktop video and WASAPI loopback audio into one MPEG-TS stream."""
+        profiles = self.config.get("video_profiles", {})
+        if profile not in profiles:
+            raise ValueError(f"Unknown video profile: {profile}")
+        video = dict(self.config["video"])
+        video.update(profiles[profile])
+        width, height, fps = int(video["width"]), int(video["height"]), int(video["fps"])
+        bitrate = str(video.get("bitrate", "1200k" if width <= 854 else "2200k" if width <= 1280 else "4000k"))
+        sample_rate = int(self.config["audio"]["sample_rate"])
+        return [
+            self.ffmpeg, "-hide_banner", "-loglevel", "warning",
+            "-thread_queue_size", "512", "-f", "gdigrab", "-draw_mouse", "1",
+            "-framerate", str(fps), "-i", "desktop",
+            "-thread_queue_size", "512", "-f", "f32le", "-ar", str(sample_rate),
+            "-ac", "2", "-i", "pipe:0",
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-profile:v", "baseline", "-level:v", "3.1", "-pix_fmt", "yuv420p",
+            "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", str(max(1000, int(bitrate.rstrip("k")) * 2)) + "k",
+            "-g", str(fps * 2), "-keyint_min", str(fps * 2), "-sc_threshold", "0",
+            "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
+            "-mpegts_flags", "+resend_headers", "-flush_packets", "1",
+            "-f", "mpegts", "pipe:1",
+        ]
+
+    def av_stream(self, profile: str = "480p15", device_name: str | None = None):
+        """Capture desktop plus WASAPI loopback and mux H.264/AAC as MPEG-TS."""
+        import soundcard as sc
+        sample_rate = int(self.config["audio"]["sample_rate"])
+        speakers = sc.all_speakers()
+        requested = str(device_name if device_name is not None else self.config["audio"].get("device", "default"))
+        speaker = sc.default_speaker() if requested.casefold() == "default" else next(
+            (item for item in speakers if item.name == requested), None
+        )
+        if speaker is None:
+            raise RuntimeError(f'Playback device "{requested}" was not found.')
+        loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
+        self.check_ffmpeg()
+        process = subprocess.Popen(
+            self.av_command(profile), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, bufsize=0,
+        )
+        assert process.stdin is not None and process.stdout is not None and process.stderr is not None
+
+        def drain_errors():
+            for raw_line in iter(process.stderr.readline, b""):
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if line:
+                    LOG.warning("FFmpeg DLNA encoder: %s", line)
+
+        def capture_pcm():
+            try:
+                with _com_apartment():
+                    with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=4096) as recorder:
+                        while process.poll() is None:
+                            samples = recorder.record(numframes=4096)
+                            if samples is not None and len(samples):
+                                process.stdin.write(samples.astype("float32", copy=False).tobytes())
+            except (BrokenPipeError, OSError):
+                if process.poll() is None:
+                    LOG.exception("DLNA audio input pipe failed")
+            except Exception:
+                LOG.exception("DLNA WASAPI loopback capture failed")
+            finally:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
+
+        errors = threading.Thread(target=drain_errors, name="localcast-dlna-errors", daemon=True)
+        capture = threading.Thread(target=capture_pcm, name="localcast-dlna-audio", daemon=True)
+        errors.start()
+        capture.start()
+        LOG.info("Started DLNA H.264/AAC capture (PID %s, audio device %s)", process.pid, speaker.name)
+        try:
+            while True:
+                chunk = process.stdout.read(16 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+            capture.join(timeout=2)
+            errors.join(timeout=2)
+            LOG.info("Stopped DLNA capture")
 
     def audio_command(self) -> list[str]:
         """Encode float PCM from the native WASAPI loopback capture into MP3.
@@ -338,6 +434,47 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self._send_text(200, "ok\n")
             return
 
+
+        if path == "/dlna/device.xml":
+            self._send_text(200, self.server.dlna.device_xml(), "text/xml; charset=utf-8")
+            return
+
+        if path == "/dlna/content-directory.xml":
+            self._send_text(200, self.server.dlna.content_directory_scpd(), "text/xml; charset=utf-8")
+            return
+
+        if path == "/dlna/connection-manager.xml":
+            self._send_text(200, self.server.dlna.connection_manager_scpd(), "text/xml; charset=utf-8")
+            return
+
+        if path == "/dlna/live.ts":
+            from urllib.parse import parse_qs
+            query = parse_qs(parsed.query)
+            profile = query.get("profile", ["480p15"])[0]
+            device = query.get("device", [None])[0]
+            try:
+                self.streams.av_command(profile)
+                self.streams.check_ffmpeg()
+            except (KeyError, ValueError, RuntimeError) as exc:
+                self._send_text(400, str(exc))
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mpeg")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                for payload in self.streams.av_stream(profile, device):
+                    self.wfile.write(payload)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                LOG.info("DLNA TV disconnected")
+            except (OSError, RuntimeError) as exc:
+                LOG.warning("DLNA stream ended: %s", exc)
+            finally:
+                self.close_connection = True
+            return
+
         if path == "/audio-devices":
             try:
                 devices = self.streams.audio_devices()
@@ -392,6 +529,34 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             return
 
         self._send_text(404, "Not found")
+
+
+    def do_POST(self):
+        parsed = urlsplit(self.path)
+        services = {
+            "/dlna/control/content-directory": "content-directory",
+            "/dlna/control/connection-manager": "connection-manager",
+        }
+        service = services.get(parsed.path)
+        if service is None:
+            self._send_text(404, "Not found")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(length)
+            action, args = self.server.dlna.parse_soap(service, body)
+            response = self.server.dlna.soap_response(service, action, args)
+        except (ValueError, ET.ParseError, KeyError) as exc:
+            LOG.warning("Invalid DLNA SOAP request: %s", exc)
+            self._send_text(500, "Invalid UPnP action")
+            return
+        data = response.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", 'text/xml; charset="utf-8"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("EXT", "")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _stream_audio_response(self, chunks, first_chunk: bytes):
         self.send_response(200)
@@ -451,6 +616,10 @@ class LocalCastServer(ThreadingHTTPServer):
     def __init__(self, address, handler, config):
         super().__init__(address, handler)
         self.streams = StreamProcesses(config)
+        from .dlna import DlnaMediaServer
+        addresses = local_addresses()
+        dlna_host = addresses[0] if addresses else "127.0.0.1"
+        self.dlna = DlnaMediaServer(dlna_host, self.server_port)
 
 
 def main() -> int:
@@ -463,6 +632,10 @@ def main() -> int:
     host, port = str(config["host"]), int(config["port"])
     server = LocalCastServer((host, port), LocalCastHandler, config)
     LOG.info("LocalCast listening on %s:%s", host, port)
+    if server.dlna.start():
+        LOG.info("DLNA media server advertised as LocalCast Desktop Stream at %s", server.dlna.base_url)
+    else:
+        LOG.warning("DLNA discovery is unavailable; browser streaming remains available")
     LOG.info("Open http://127.0.0.1:%s/ on this PC", port)
     for address in local_addresses():
         LOG.info("Open http://%s:%s/ on your TV", address, port)
@@ -474,6 +647,7 @@ def main() -> int:
     except KeyboardInterrupt:
         LOG.info("Stopping LocalCast...")
     finally:
+        server.dlna.stop()
         server.server_close()
     return 0
 
