@@ -172,15 +172,17 @@ class StreamProcesses:
         """Capture desktop plus WASAPI loopback and mux H.264/AAC as MPEG-TS."""
         import soundcard as sc
         sample_rate = int(self.config["audio"]["sample_rate"])
-        with _com_apartment():
-            speakers = sc.all_speakers()
-            requested = str(device_name if device_name is not None else self.config["audio"].get("device", "default"))
-            speaker = sc.default_speaker() if requested.casefold() == "default" else next(
-                (item for item in speakers if item.name == requested), None
-            )
-            if speaker is None:
-                raise RuntimeError(f'Playback device "{requested}" was not found.')
-            loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
+        # soundcard initializes COM when imported. Do not initialize it a
+        # second time on this thread: its Media Foundation wrapper treats the
+        # successful-but-already-initialized S_FALSE result as an error.
+        speakers = sc.all_speakers()
+        requested = str(device_name if device_name is not None else self.config["audio"].get("device", "default"))
+        speaker = sc.default_speaker() if requested.casefold() == "default" else next(
+            (item for item in speakers if item.name == requested), None
+        )
+        if speaker is None:
+            raise RuntimeError(f'Playback device "{requested}" was not found.')
+        loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
         self.check_ffmpeg()
         process = subprocess.Popen(
             self.av_command(profile), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -258,18 +260,17 @@ class StreamProcesses:
             import soundcard as sc
         except ImportError as exc:
             raise RuntimeError("Audio device discovery requires the soundcard package. Run install.bat again.") from exc
-        with _com_apartment():
-            default = sc.default_speaker()
-            speakers = sc.all_speakers()
-            return {
-                "default": default.name if default else None,
-                "devices": [{"name": item.name, "is_default": bool(default and item.name == default.name)} for item in speakers],
-            }
+        # Let soundcard own COM initialization on this request thread.
+        default = sc.default_speaker()
+        speakers = sc.all_speakers()
+        return {
+            "default": default.name if default else None,
+            "devices": [{"name": item.name, "is_default": bool(default and item.name == default.name)} for item in speakers],
+        }
 
     def audio_stream(self, device_name: str | None = None):
-        """Keep COM initialized for the full lifetime of the audio generator."""
-        with _com_apartment():
-            yield from self._audio_stream(device_name)
+        """Capture audio without pre-initializing COM before soundcard imports."""
+        yield from self._audio_stream(device_name)
 
     def _audio_stream(self, device_name: str | None = None):
         """Capture the actual Windows playback mix with WASAPI and encode MP3."""
