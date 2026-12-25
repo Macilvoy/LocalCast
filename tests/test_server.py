@@ -14,6 +14,8 @@ class StreamCommandTests(unittest.TestCase):
             "ffmpeg": "ffmpeg",
             "video": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
             "video_profiles": {
+                "480p15": {"width": 854, "height": 480, "fps": 15, "jpeg_quality": 8},
+                "480p24": {"width": 854, "height": 480, "fps": 24, "jpeg_quality": 8},
                 "720p60": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
                 "1080p60": {"width": 1920, "height": 1080, "fps": 60, "jpeg_quality": 6},
                 "720p30": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
@@ -129,8 +131,8 @@ class LocalCastHttpTests(unittest.TestCase):
 
     def test_default_video_profile_is_720p60(self):
         profile = self.server.streams.video_command()
-        self.assertIn("scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2", profile)
-        self.assertIn("60", profile)
+        self.assertIn("scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:(ow-iw)/2:(oh-ih)/2", profile)
+        self.assertIn("15", profile)
         self.assertNotIn("-video_size", profile)
 
     def test_audio_devices_endpoint_returns_selectable_outputs(self):
