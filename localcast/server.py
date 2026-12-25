@@ -594,6 +594,31 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self._send_text(200, "ok\n")
             return
 
+        if path == "/webrtc-test":
+            try:
+                page = (PACKAGE_DIR / "web" / "webrtc-test.html").read_text(encoding="utf-8")
+            except OSError:
+                self._send_text(500, "WebRTC test page is missing.")
+                return
+            self._send_text(200, page, "text/html; charset=utf-8")
+            return
+
+
+        if parsed.path == "/webrtc/stats":
+            from urllib.parse import parse_qs
+            peer_id = parse_qs(parsed.query).get("peer_id", [""])[0]
+            if not peer_id or len(peer_id) > 64 or any(ch not in "0123456789abcdef" for ch in peer_id):
+                self._send_text(400, "A valid diagnostic peer_id is required")
+                return
+            try:
+                stats = self.server.webrtc.get_stats(peer_id)
+                self._send_text(200, json.dumps(stats), "application/json; charset=utf-8")
+            except KeyError as exc:
+                self._send_text(404, str(exc))
+            except Exception as exc:
+                LOG.exception("Unable to read WebRTC diagnostic stats")
+                self._send_text(503, str(exc))
+            return
 
         if path == "/dlna/device.xml":
             self._send_text(200, self.server.dlna.device_xml(), "text/xml; charset=utf-8")
@@ -740,6 +765,27 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             "/dlna/control/content-directory": "content-directory",
             "/dlna/control/connection-manager": "connection-manager",
         }
+        if parsed.path == "/webrtc/offer":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 1_000_000:
+                    self._send_text(413, "Invalid WebRTC offer size")
+                    return
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                offer_sdp = str(payload.get("sdp", ""))
+                offer_type = str(payload.get("type", "offer"))
+                if offer_type != "offer" or not offer_sdp or len(offer_sdp) > 900_000:
+                    self._send_text(400, "A valid WebRTC SDP offer is required")
+                    return
+                answer = self.server.webrtc.create_answer(offer_sdp, offer_type)
+                self._send_text(200, json.dumps(answer), "application/json; charset=utf-8")
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                self._send_text(400, f"Invalid WebRTC offer: {exc}")
+            except Exception as exc:
+                LOG.exception("WebRTC negotiation failed")
+                self._send_text(503, f"WebRTC negotiation failed: {exc}")
+            return
+
         service = services.get(parsed.path)
         if service is None:
             self._send_text(404, "Not found")
@@ -830,9 +876,17 @@ class LocalCastServer(ThreadingHTTPServer):
     def __init__(self, address, handler, config):
         super().__init__(address, handler)
         self.streams = StreamProcesses(config)
+        from .webrtc import WebRtcTestService
+        self.webrtc = WebRtcTestService()
         from .dlna import DlnaMediaServer
         dlna_host = preferred_local_address() or "127.0.0.1"
         self.dlna = DlnaMediaServer(dlna_host, self.server_port)
+
+    def server_close(self):
+        try:
+            self.webrtc.close()
+        finally:
+            super().server_close()
 
 
 def main() -> int:
