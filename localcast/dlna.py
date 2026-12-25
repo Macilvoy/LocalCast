@@ -131,7 +131,7 @@ class DlnaMediaServer:
             didl = f'<DIDL-Lite xmlns="{DIDL_NS}" xmlns:dc="{DC_NS}" xmlns:upnp="{UPNP_NS}"><container id="0" parentID="-1" restricted="1"><dc:title>LocalCast</dc:title><upnp:class>object.container</upnp:class></container></DIDL-Lite>'
             returned = 1
         else:
-            if starting_index == 0 and requested_count != 0:
+            if starting_index == 0:
                 didl = f'''<DIDL-Lite xmlns="{DIDL_NS}" xmlns:dc="{DC_NS}" xmlns:upnp="{UPNP_NS}">
 <item id="live" parentID="0" restricted="1"><dc:title>Live Desktop + Audio</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo="http-get:*:video/mpeg:*">{_xml(self.stream_url)}</res></item>
 </DIDL-Lite>'''
@@ -186,6 +186,7 @@ class DlnaMediaServer:
     def start(self) -> bool:
         if self._thread and self._thread.is_alive():
             return True
+        sock = None
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -195,10 +196,8 @@ class DlnaMediaServer:
             sock.settimeout(1.0)
         except OSError:
             LOG.exception("Unable to start DLNA SSDP discovery; check firewall and UDP port 1900")
-            try:
+            if sock is not None:
                 sock.close()
-            except Exception:
-                pass
             return False
         self._socket = sock
         self._stop.clear()
