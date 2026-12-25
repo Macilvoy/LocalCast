@@ -59,6 +59,7 @@ class DlnaMediaServer:
   <modelDescription>Live Windows desktop and system audio</modelDescription>
   <modelName>LocalCast</modelName>
   <modelNumber>1</modelNumber>
+  <presentationURL>{self.base_url}/</presentationURL>
   <UDN>{self.udn}</UDN>
   <serviceList>
    <service><serviceType>{CONTENT_TYPE}</serviceType><serviceId>urn:upnp-org:serviceId:ContentDirectory</serviceId><SCPDURL>/dlna/content-directory.xml</SCPDURL><controlURL>/dlna/control/content-directory</controlURL><eventSubURL>/dlna/event/content-directory</eventSubURL></service>
@@ -271,7 +272,7 @@ class DlnaMediaServer:
                 CONTENT_TYPE: CONTENT_TYPE,
                 CONNECTION_TYPE: CONNECTION_TYPE,
             }
-            if target.casefold() not in {key.casefold() for key in advertised}:
+            if target.casefold() != "ssdp:all" and target.casefold() not in {key.casefold() for key in advertised}:
                 continue
             matches = list(advertised.values()) if target.casefold() == "ssdp:all" else [advertised[next(k for k in advertised if k.casefold() == target.casefold())]]
             for st in matches:
