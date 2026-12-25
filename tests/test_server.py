@@ -12,26 +12,28 @@ class StreamCommandTests(unittest.TestCase):
     def setUp(self):
         self.config = {
             "ffmpeg": "ffmpeg",
-            "video": {"width": 1920, "height": 1080, "fps": 15, "jpeg_quality": 7},
+            "video": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
             "video_profiles": {
-                "1080p": {"width": 1920, "height": 1080, "fps": 15},
-                "720p": {"width": 1280, "height": 720, "fps": 10},
+                "720p30": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
+                "1080p30": {"width": 1920, "height": 1080, "fps": 30, "jpeg_quality": 6},
+                "720p15": {"width": 1280, "height": 720, "fps": 15, "jpeg_quality": 5},
+                
             },
             "audio": {"bitrate": "128k", "sample_rate": 44100},
         }
         self.streams = StreamProcesses(self.config)
 
     def test_1080p_command(self):
-        command = self.streams.video_command("1080p")
+        command = self.streams.video_command("1080p30")
         self.assertIn("1920x1080", command)
-        self.assertIn("15", command)
+        self.assertIn("30", command)
         self.assertIn("gdigrab", command)
         self.assertIn("mjpeg", command)
 
     def test_720p_command(self):
-        command = self.streams.video_command("720p")
+        command = self.streams.video_command("720p30")
         self.assertIn("1280x720", command)
-        self.assertIn("10", command)
+        self.assertIn("30", command)
 
     def test_unknown_profile_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -42,7 +44,8 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("wasapi", command)
         self.assertIn("-loopback", command)
         self.assertIn("mp3", command)
-        self.assertIn("128k", command)
+        self.assertIn("192k", command)
+        self.assertIn("libmp3lame", command)
         self.assertIn("-flush_packets", command)
         self.assertIn("-write_xing", command)
         self.assertIn("default", command)
@@ -83,10 +86,12 @@ class LocalCastHttpTests(unittest.TestCase):
 
         config = {
             "ffmpeg": "ffmpeg",
-            "video": {"width": 1920, "height": 1080, "fps": 15, "jpeg_quality": 7},
+            "video": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
             "video_profiles": {
-                "1080p": {"width": 1920, "height": 1080, "fps": 15},
-                "720p": {"width": 1280, "height": 720, "fps": 10},
+                "720p30": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
+                "1080p30": {"width": 1920, "height": 1080, "fps": 30, "jpeg_quality": 6},
+                "720p15": {"width": 1280, "height": 720, "fps": 15, "jpeg_quality": 5},
+                
             },
             "audio": {"bitrate": "128k", "sample_rate": 44100},
         }
