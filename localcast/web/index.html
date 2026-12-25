@@ -23,7 +23,8 @@
   <h1>LocalCast</h1>
   <p>Stream this PC to your TV over your home network.</p>
   <div>
-    <button onclick="startVideo()">Start video</button>
+    <button onclick="startVideo('1080p')">Start video · 1080p</button>
+    <button onclick="startVideo('720p')">Start video · 720p</button>
     <button class="stop" onclick="stopVideo()">Stop video</button>
   </div>
   <img id="screen" alt="Desktop stream will appear here">
@@ -32,15 +33,14 @@
     <button class="stop" onclick="stopAudio()">Stop audio</button>
   </div>
   <audio id="audio" controls></audio>
-  <p id="status">Ready. Start video and audio separately.</p>
+  <p id="status">Ready. Choose a video profile, then start audio separately.</p>
   <script>
     var screenElement = document.getElementById('screen');
     var audioElement = document.getElementById('audio');
     var statusElement = document.getElementById('status');
-    function startVideo() {
-      screenElement.src = '/video.mjpg?t=' + new Date().getTime();
-      statusElement.innerHTML = 'Connecting to desktop video...';
-      screenElement.onload = function() { statusElement.innerHTML = 'Video connected.'; };
+    function startVideo(profile) {
+      screenElement.src = '/video.mjpg?profile=' + profile + '&t=' + new Date().getTime();
+      statusElement.innerHTML = 'Connecting to ' + profile + ' desktop video...';
     }
     function stopVideo() {
       screenElement.src = '';
@@ -48,7 +48,12 @@
     }
     function startAudio() {
       audioElement.src = '/audio.mp3?t=' + new Date().getTime();
-      audioElement.play();
+      var result = audioElement.play();
+      if (result && result.catch) {
+        result.catch(function() {
+          statusElement.innerHTML = 'Audio is ready. Press Play on the audio controls.';
+        });
+      }
       statusElement.innerHTML = 'Connecting to system audio...';
     }
     function stopAudio() {
