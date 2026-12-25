@@ -8,6 +8,18 @@
     "fps": 15,
     "jpeg_quality": 7
   },
+  "video_profiles": {
+    "1080p": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 15
+    },
+    "720p": {
+      "width": 1280,
+      "height": 720,
+      "fps": 10
+    }
+  },
   "audio": {
     "bitrate": "128k",
     "sample_rate": 44100
