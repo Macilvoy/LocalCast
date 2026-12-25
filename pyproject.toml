@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "localcast"
-version = "0.2.0"
-description = "Compatibility-first local Windows desktop streaming to TV browsers"
+version = "0.3.0"
+description = "Full-screen local Windows desktop and audio streaming to TV browsers"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
