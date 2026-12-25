@@ -85,10 +85,11 @@ class LocalCastHttpTests(unittest.TestCase):
             "ffmpeg": "ffmpeg",
             "video": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
             "video_profiles": {
+                "720p60": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
+                "1080p60": {"width": 1920, "height": 1080, "fps": 60, "jpeg_quality": 6},
                 "720p30": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
                 "1080p30": {"width": 1920, "height": 1080, "fps": 30, "jpeg_quality": 6},
                 "720p15": {"width": 1280, "height": 720, "fps": 15, "jpeg_quality": 5},
-                
             },
             "audio": {"bitrate": "192k", "sample_rate": 48000},
         }
@@ -123,6 +124,11 @@ class LocalCastHttpTests(unittest.TestCase):
         self.connection.request("GET", "/missing")
         response = self.connection.getresponse()
         self.assertEqual(response.status, 404)
+
+    def test_default_video_profile_is_720p60(self):
+        profile = self.server.streams.video_command()
+        self.assertIn("1280x720", profile)
+        self.assertIn("60", profile)
 
     def test_invalid_video_profile_returns_bad_request(self):
         self.connection.request("GET", "/video.mjpg?profile=4k")
