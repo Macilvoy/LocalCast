@@ -28,18 +28,18 @@ current.addEventListener('connectionstatechange',()=>{if(pc===current)statusEl.t
 current.addEventListener('track',event=>{video.srcObject=event.streams[0];video.play().catch(e=>statusEl.textContent='Video autoplay blocked: '+e.message);});
 statusEl.textContent='Creating '+codec+' offer…';const offer=await current.createOffer();
 const wantedPayloads=new Set(),rtxPayloads=new Set();
-const rtpmap=[...offer.sdp.matchAll(/^a=rtpmap:(\\d+) ([^\\r\\n]+)/gm)];
+const rtpmap=[...offer.sdp.matchAll(/^a=rtpmap:(\d+) ([^\r\n]+)/gm)];
 for(const match of rtpmap){const pt=match[1],name=match[2].split('/')[0].toLowerCase();if(name===codec.toLowerCase())wantedPayloads.add(pt);}
 if(!wantedPayloads.size)throw new Error('The generated receive offer does not contain '+codec+' payloads, despite the browser capability report');
-for(const match of [...offer.sdp.matchAll(/^a=fmtp:(\\d+) ([^\\r\\n]+)/gm)]){const pt=match[1],apt=match[2].match(/(?:^|;)\\s*apt=(\\d+)/i);if(apt&&wantedPayloads.has(apt[1]))rtxPayloads.add(pt);}
+for(const match of [...offer.sdp.matchAll(/^a=fmtp:(\d+) ([^\r\n]+)/gm)]){const pt=match[1],apt=match[2].match(/(?:^|;)\s*apt=(\d+)/i);if(apt&&wantedPayloads.has(apt[1]))rtxPayloads.add(pt);}
 for(const pt of rtxPayloads)wantedPayloads.add(pt);
 let inVideo=false;
-const filteredSdp=offer.sdp.split('\\r\\n').filter(line=>{
+const filteredSdp=offer.sdp.split('\r\n').filter(line=>{
  if(line.startsWith('m=')){inVideo=line.startsWith('m=video ');if(inVideo){const parts=line.split(' '),head=parts.slice(0,3),payloads=parts.slice(3).filter(pt=>wantedPayloads.has(pt));if(!payloads.length)throw new Error('No '+codec+' payloads remain in the video offer');return [...head,...payloads].join(' ');}return true;}
  if(!inVideo)return true;
- const payloadMatch=line.match(/^a=(?:rtpmap|fmtp|rtcp-fb):(\\d+)\\b/);
+ const payloadMatch=line.match(/^a=(?:rtpmap|fmtp|rtcp-fb):(\d+)\b/);
  return !payloadMatch||wantedPayloads.has(payloadMatch[1]);
-}).join('\\r\\n');
+}).join('\r\n');
 await current.setLocalDescription({type:offer.type,sdp:filteredSdp});
 statusEl.textContent='Gathering direct LAN candidates…';await waitIce(current);
 const response=await fetch('/webrtc/offer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:current.localDescription.type,sdp:current.localDescription.sdp})});
