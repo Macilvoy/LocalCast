@@ -98,6 +98,7 @@ class LocalCastHttpTests(unittest.TestCase):
             "ffmpeg": "ffmpeg",
             "video": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
             "video_profiles": {
+                "480p15": {"width": 854, "height": 480, "fps": 15, "jpeg_quality": 8},
                 "720p60": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
                 "1080p60": {"width": 1920, "height": 1080, "fps": 60, "jpeg_quality": 6},
                 "720p30": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
