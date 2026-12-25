@@ -3,25 +3,33 @@
   "port": 8765,
   "ffmpeg": "ffmpeg",
   "video": {
-    "width": 1920,
-    "height": 1080,
-    "fps": 15,
-    "jpeg_quality": 7
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "jpeg_quality": 5
   },
   "video_profiles": {
-    "1080p": {
-      "width": 1920,
-      "height": 1080,
-      "fps": 15
-    },
-    "720p": {
+    "720p30": {
       "width": 1280,
       "height": 720,
-      "fps": 10
+      "fps": 30,
+      "jpeg_quality": 5
+    },
+    "1080p30": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "jpeg_quality": 6
+    },
+    "720p15": {
+      "width": 1280,
+      "height": 720,
+      "fps": 15,
+      "jpeg_quality": 5
     }
   },
   "audio": {
-    "bitrate": "128k",
-    "sample_rate": 44100
+    "bitrate": "192k",
+    "sample_rate": 48000
   }
 }
