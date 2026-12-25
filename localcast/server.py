@@ -164,8 +164,8 @@ class StreamProcesses:
             "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", str(max(1000, int(bitrate.rstrip("k")) * 2)) + "k",
             "-g", str(fps * 2), "-keyint_min", str(fps * 2), "-sc_threshold", "0",
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
-            "-mpegts_flags", "+resend_headers", "-flush_packets", "1",
-            "-f", "mpegts", "pipe:1",
+            "-mpegts_flags", "+resend_headers", "-muxdelay", "0", "-muxpreload", "0",
+            "-flush_packets", "1", "-f", "mpegts", "pipe:1",
         ]
 
     def av_stream(self, profile: str = "480p15", device_name: str | None = None):
