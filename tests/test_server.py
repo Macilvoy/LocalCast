@@ -130,6 +130,23 @@ class LocalCastHttpTests(unittest.TestCase):
         self.assertIn("1280x720", profile)
         self.assertIn("60", profile)
 
+    def test_audio_devices_endpoint_returns_selectable_outputs(self):
+        self.server.streams.audio_devices = lambda: {
+            "default": "Speakers",
+            "devices": [
+                {"name": "Speakers", "is_default": True},
+                {"name": "HDMI TV", "is_default": False},
+            ],
+        }
+        self.connection.request("GET", "/audio-devices")
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertIn("application/json", response.getheader("Content-Type"))
+        import json
+        payload = json.loads(response.read())
+        self.assertEqual(payload["default"], "Speakers")
+        self.assertEqual([item["name"] for item in payload["devices"]], ["Speakers", "HDMI TV"])
+
     def test_invalid_video_profile_returns_bad_request(self):
         self.connection.request("GET", "/video.mjpg?profile=4k")
         response = self.connection.getresponse()
