@@ -225,14 +225,14 @@ class DlnaMediaServer:
         ]
         for target, usn in targets:
             message = (
-                "NOTIFY * HTTP/1.1\\r\\n"
-                f"HOST: {SSDP_GROUP}:{SSDP_PORT}\\r\\n"
-                "CACHE-CONTROL: max-age=120\\r\\n"
-                f"LOCATION: {self.base_url}/dlna/device.xml\\r\\n"
-                f"NT: {target}\\r\\n"
-                f"NTS: {nts}\\r\\n"
-                'SERVER: Windows/10 UPnP/1.1 LocalCast/0.6\\r\\n'
-                f"USN: {usn}\\r\\n\\r\\n"
+                "NOTIFY * HTTP/1.1\r\n"
+                f"HOST: {SSDP_GROUP}:{SSDP_PORT}\r\n"
+                "CACHE-CONTROL: max-age=120\r\n"
+                f"LOCATION: {self.base_url}/dlna/device.xml\r\n"
+                f"NT: {target}\r\n"
+                f"NTS: {nts}\r\n"
+                'SERVER: Windows/10 UPnP/1.1 LocalCast/0.6\r\n'
+                f"USN: {usn}\r\n\r\n"
             )
             try:
                 self._socket.sendto(message.encode("utf-8"), (SSDP_GROUP, SSDP_PORT))
