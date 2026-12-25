@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "localcast"
-version = "0.4.0"
+version = "0.5.0"
 description = "Full-screen local Windows desktop and audio streaming to TV browsers"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["soundcard>=0.4.3"]
 
 [tool.setuptools]
 packages = ["localcast", "localcast.web"]
