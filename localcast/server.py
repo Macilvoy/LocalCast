@@ -208,8 +208,36 @@ class StreamProcesses:
             "-flush_packets", "1", "-f", "mpegts", "pipe:1",
         ]
 
-    def av_stream(self, profile: str = "1080p60", device_name: str | None = None):
-        """Capture desktop plus WASAPI loopback and mux H.264/AAC as MPEG-TS."""
+    def av_mp4_command(self, profile: str = "1080p60") -> list[str]:
+        """Mux desktop H.264 and loopback AAC into fragmented MP4 for browser MSE."""
+        profiles = self.config.get("video_profiles", {})
+        if profile not in profiles:
+            raise ValueError(f"Unknown video profile: {profile}")
+        video = dict(self.config["video"])
+        video.update(profiles[profile])
+        width, height, fps = int(video["width"]), int(video["height"]), int(video["fps"])
+        bitrate = str(video.get("bitrate", "2500k" if width <= 854 else "6000k" if width <= 1280 else "12000k"))
+        sample_rate = int(self.config["audio"]["sample_rate"])
+        return [
+            self.ffmpeg, "-hide_banner", "-loglevel", "warning",
+            "-thread_queue_size", "512", "-f", "gdigrab", "-draw_mouse", "1",
+            "-framerate", str(fps), "-i", "desktop",
+            "-thread_queue_size", "512", "-f", "f32le", "-ar", str(sample_rate),
+            "-ac", "2", "-i", "pipe:0",
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+            *self.h264_video_args(bitrate, fps),
+            "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
+            "-g", str(fps * 2), "-keyint_min", str(fps * 2),
+            "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
+            "-max_interleave_delta", "0", "-avoid_negative_ts", "make_zero",
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+            "-frag_duration", "500000", "-flush_packets", "1",
+            "-f", "mp4", "pipe:1",
+        ]
+
+    def av_stream(self, profile: str = "1080p60", device_name: str | None = None, container: str = "mpegts"):
+        """Capture desktop plus WASAPI loopback and mux H.264/AAC into MPEG-TS or fragmented MP4."""
         import soundcard as sc
         sample_rate = int(self.config["audio"]["sample_rate"])
         requested = str(device_name if device_name is not None else self.config["audio"].get("device", "default"))
@@ -228,8 +256,11 @@ class StreamProcesses:
             speaker_name = speaker.name
             loopback = sc.get_microphone(id=speaker_name, include_loopback=True)
         self.check_ffmpeg()
+        if container not in ("mpegts", "mp4"):
+            raise ValueError(f"Unsupported A/V container: {container}")
+        command = self.av_mp4_command(profile) if container == "mp4" else self.av_command(profile)
         process = subprocess.Popen(
-            self.av_command(profile), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, bufsize=0,
         )
         assert process.stdin is not None and process.stdout is not None and process.stderr is not None
@@ -263,7 +294,7 @@ class StreamProcesses:
         capture = threading.Thread(target=capture_pcm, name="localcast-dlna-audio", daemon=True)
         errors.start()
         capture.start()
-        LOG.info("Started DLNA H.264/AAC capture (PID %s, audio device %s)", process.pid, speaker_name)
+        LOG.info("Started combined H.264/AAC %s capture (PID %s, audio device %s)", container, process.pid, speaker_name)
         try:
             while True:
                 chunk = process.stdout.read(16 * 1024)
@@ -628,6 +659,35 @@ class LocalCastHandler(BaseHTTPRequestHandler):
                 "multipart/x-mixed-replace; boundary=localcastframe",
                 command, "video", multipart=True,
             )
+            return
+
+        if path == "/av.mp4":
+            from urllib.parse import parse_qs
+            query = parse_qs(parsed.query)
+            profile = query.get("profile", ["1080p60"])[0]
+            device = query.get("device", [None])[0]
+            try:
+                self.streams.av_mp4_command(profile)
+                self.streams.check_ffmpeg()
+            except (KeyError, ValueError, RuntimeError) as exc:
+                self._send_text(400, str(exc))
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                for payload in self.streams.av_stream(profile, device, container="mp4"):
+                    self.wfile.write(payload)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                LOG.info("Browser disconnected from combined A/V stream")
+            except (OSError, RuntimeError) as exc:
+                LOG.warning("Combined A/V stream ended: %s", exc)
+            finally:
+                self.close_connection = True
             return
 
         if path == "/video.mp4":
