@@ -8,6 +8,7 @@ LocalCast streams your Windows desktop and system audio to a television browser 
 - Starts video and attempts audio automatically when the TV page loads.
 - Older TV browsers may block audible autoplay. If that happens, select **Start sound** once with the TV remote.
 - Starts at **720p / 60 FPS**. Switch to **1080p / 60 FPS** for sharper output, either 30 FPS profile for a lighter load, or **720p / 15 FPS** for older TV decoders.
+- Captures the entire Windows desktop, then scales it to the selected output resolution without cropping; aspect ratio is preserved with letterboxing where needed.
 - Reconnect restarts both streams. Fullscreen is requested automatically where supported; the player fills the browser viewport otherwise.
 - HTTP MJPEG video and HTTP MP3 audio. **RTSP is not implemented and will not be used.**
 - Audio and video are separate streams; precise lip-sync is not guaranteed.
