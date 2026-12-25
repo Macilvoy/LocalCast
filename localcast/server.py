@@ -182,7 +182,7 @@ class StreamProcesses:
         ]
 
 
-    def av_command(self, profile: str = "480p15") -> list[str]:
+    def av_command(self, profile: str = "1080p60") -> list[str]:
         """Encode desktop video and WASAPI loopback audio into one MPEG-TS stream."""
         profiles = self.config.get("video_profiles", {})
         if profile not in profiles:
@@ -208,7 +208,7 @@ class StreamProcesses:
             "-flush_packets", "1", "-f", "mpegts", "pipe:1",
         ]
 
-    def av_stream(self, profile: str = "480p15", device_name: str | None = None):
+    def av_stream(self, profile: str = "1080p60", device_name: str | None = None):
         """Capture desktop plus WASAPI loopback and mux H.264/AAC as MPEG-TS."""
         import soundcard as sc
         sample_rate = int(self.config["audio"]["sample_rate"])
