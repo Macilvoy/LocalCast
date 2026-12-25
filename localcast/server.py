@@ -156,14 +156,15 @@ class StreamProcesses:
         """Capture desktop plus WASAPI loopback and mux H.264/AAC as MPEG-TS."""
         import soundcard as sc
         sample_rate = int(self.config["audio"]["sample_rate"])
-        speakers = sc.all_speakers()
-        requested = str(device_name if device_name is not None else self.config["audio"].get("device", "default"))
-        speaker = sc.default_speaker() if requested.casefold() == "default" else next(
-            (item for item in speakers if item.name == requested), None
-        )
-        if speaker is None:
-            raise RuntimeError(f'Playback device "{requested}" was not found.')
-        loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
+        with _com_apartment():
+            speakers = sc.all_speakers()
+            requested = str(device_name if device_name is not None else self.config["audio"].get("device", "default"))
+            speaker = sc.default_speaker() if requested.casefold() == "default" else next(
+                (item for item in speakers if item.name == requested), None
+            )
+            if speaker is None:
+                raise RuntimeError(f'Playback device "{requested}" was not found.')
+            loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
         self.check_ffmpeg()
         process = subprocess.Popen(
             self.av_command(profile), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -461,6 +462,8 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "video/mpeg")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("transferMode.dlna.org", "Streaming")
+            self.send_header("contentFeatures.dlna.org", "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000")
             self.send_header("Connection", "close")
             self.end_headers()
             try:
