@@ -168,6 +168,12 @@ class LocalCastHttpTests(unittest.TestCase):
         self.assertEqual(response.status, 400)
         self.assertIn(b"Unknown video profile", response.read())
 
+    def test_invalid_h264_profile_returns_bad_request(self):
+        self.connection.request("GET", "/video.mp4?profile=4k")
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 400)
+        self.assertIn(b"Unknown video profile", response.read())
+
 
 if __name__ == "__main__":
     unittest.main()
