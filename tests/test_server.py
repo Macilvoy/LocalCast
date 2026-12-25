@@ -19,7 +19,7 @@ class StreamCommandTests(unittest.TestCase):
                 "720p15": {"width": 1280, "height": 720, "fps": 15, "jpeg_quality": 5},
                 
             },
-            "audio": {"bitrate": "128k", "sample_rate": 44100},
+            "audio": {"bitrate": "192k", "sample_rate": 48000},
         }
         self.streams = StreamProcesses(self.config)
 
@@ -93,7 +93,7 @@ class LocalCastHttpTests(unittest.TestCase):
                 "720p15": {"width": 1280, "height": 720, "fps": 15, "jpeg_quality": 5},
                 
             },
-            "audio": {"bitrate": "128k", "sample_rate": 44100},
+            "audio": {"bitrate": "192k", "sample_rate": 48000},
         }
         self.server = LocalCastServer(("127.0.0.1", 0), LocalCastHandler, config)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
