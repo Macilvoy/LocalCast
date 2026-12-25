@@ -1,27 +1,44 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LocalCast WebRTC test</title>
-<style>body{margin:0;background:#090e18;color:#f4f7fb;font:16px/1.5 Segoe UI,Arial,sans-serif;padding:24px}main{max-width:900px;margin:auto}video{width:100%;background:#000;border-radius:12px;max-height:70vh}button{font:inherit;padding:12px 18px;margin:12px 0;border:0;border-radius:8px;background:#2676d2;color:white}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#121c2c;padding:14px;border-radius:8px}</style></head>
-<body><main><h1>LocalCast · WebRTC loopback test</h1><p>This test sends a generated 640×360 VP8 video pattern from the PC to this browser over a direct WebRTC connection. It does not capture your desktop or microphone.</p><button id="start">Start connection test</button><p id="status">Ready. Press Start.</p><video id="remote" autoplay playsinline muted></video><pre id="details">No connection yet.</pre><p>Success means the TV can establish a direct WebRTC connection and decode a live VP8 test track. It does not yet measure desktop capture latency.</p><p><a href="/" style="color:#8fc4ff">Back to LocalCast player</a></p></main>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LocalCast WebRTC decoder test</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#090e18;color:#f4f7fb;font:16px/1.5 Segoe UI,Arial,sans-serif;padding:20px}main{max-width:900px;margin:auto}video{width:100%;background:#000;border-radius:12px;max-height:65vh}button,select{font:inherit;padding:11px 16px;margin:8px 8px 8px 0;border:0;border-radius:8px;background:#2676d2;color:white}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#121c2c;padding:14px;border-radius:8px}.muted{color:#aab8ca}
+</style></head>
+<body><main><h1>LocalCast · TV decoder test</h1>
+<p>This test compares a generated moving 640×360 stream using one negotiated codec at a time. It does not capture your desktop.</p>
+<label for="codec">Codec under test </label><select id="codec"><option value="VP8">VP8</option><option value="H264">H.264</option></select>
+<button id="start">Start test</button><button id="stop" disabled>Stop</button>
+<p id="status">Ready. Select a codec and press Start.</p><video id="remote" autoplay playsinline muted></video>
+<pre id="details">No connection yet.</pre>
+<p class="muted">A pass requires framesDecoded to increase and visible moving bars. Packet reception alone is not a pass. Sender counters distinguish source/encoder failure from TV decoder failure.</p>
+<p><a href="/" style="color:#8fc4ff">Back to LocalCast player</a></p></main>
 <script>
-const statusEl=document.getElementById('status'),details=document.getElementById('details'),video=document.getElementById('remote'),button=document.getElementById('start');
+const statusEl=document.getElementById('status'),details=document.getElementById('details'),video=document.getElementById('remote'),start=document.getElementById('start'),stop=document.getElementById('stop'),choice=document.getElementById('codec');
+let pc=null,statsTimer=null,peerId=null,startedAt=0;
 const waitIce=pc=>new Promise(resolve=>{if(pc.iceGatheringState==='complete')return resolve();const timer=setTimeout(resolve,10000);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve()} });});
-button.addEventListener('click',async()=>{button.disabled=true;let pc;try{
+function cleanup(){if(statsTimer)clearInterval(statsTimer);statsTimer=null;if(pc){pc.close();pc=null}video.srcObject=null;peerId=null;stop.disabled=true;start.disabled=false;}
+stop.addEventListener('click',cleanup);
+start.addEventListener('click',async()=>{cleanup();start.disabled=true;const codec=choice.value;try{
 if(!window.RTCPeerConnection)throw new Error('RTCPeerConnection is not available');
-pc=new RTCPeerConnection({iceServers:[]});window.localcastTestPeer=pc;
-const transceiver=pc.addTransceiver('video',{direction:'recvonly'});
-const receiverCaps=RTCRtpReceiver.getCapabilities('video');
-const vp8=receiverCaps.codecs.filter(codec=>codec.mimeType.toLowerCase()==='video/vp8'||codec.mimeType.toLowerCase()==='video/rtx');
-if(!vp8.some(codec=>codec.mimeType.toLowerCase()==='video/vp8'))throw new Error('This browser does not advertise VP8 receive support');
-transceiver.setCodecPreferences(vp8);
-pc.addEventListener('connectionstatechange',()=>statusEl.textContent='Connection: '+pc.connectionState);
-pc.addEventListener('track',event=>{video.srcObject=event.streams[0];video.play().catch(()=>{});});
-statusEl.textContent='Creating offer…';const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-statusEl.textContent='Gathering direct LAN connection candidates…';await waitIce(pc);
-statusEl.textContent='Negotiating with LocalCast…';
-const response=await fetch('/webrtc/offer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:pc.localDescription.type,sdp:pc.localDescription.sdp})});
-if(!response.ok)throw new Error(await response.text());const answer=await response.json();await pc.setRemoteDescription(answer);
-statusEl.textContent='Answer received. Waiting for video…';
-const started=performance.now();const timer=setInterval(()=>{const stats=[];pc.getStats().then(report=>{report.forEach(s=>{if(s.type==='inbound-rtp'&&s.kind==='video'){const codec=report.get(s.codecId);stats.push('Codec: '+(codec?codec.mimeType+' '+(codec.sdpFmtpLine||''):'not reported'),'Frames decoded: '+(s.framesDecoded||0),'Frames received: '+(s.framesReceived||0),'Frames dropped: '+(s.framesDropped||0),'Packets lost: '+(s.packetsLost||0),'NACKs: '+(s.nackCount||0),'PLIs: '+(s.pliCount||0),'Decoder: '+(s.decoderImplementation||'not reported'),'Bytes received: '+(s.bytesReceived||0));}});details.textContent='Elapsed: '+((performance.now()-started)/1000).toFixed(1)+' s\n'+(stats.join('\n')||'Waiting for inbound video statistics…');if(video.videoWidth)statusEl.textContent='Video decoded: '+video.videoWidth+'×'+video.videoHeight+' · connection '+pc.connectionState;});},1000);
-pc.addEventListener('connectionstatechange',()=>{if(['failed','closed'].includes(pc.connectionState))clearInterval(timer)});
-}catch(error){statusEl.textContent='Test failed: '+error.message;details.textContent=String(error.stack||error);if(pc)pc.close();button.disabled=false;}});
+pc=new RTCPeerConnection({iceServers:[]});const current=pc;
+const transceiver=current.addTransceiver('video',{direction:'recvonly'});
+const caps=RTCRtpReceiver.getCapabilities('video');
+const selected=caps.codecs.filter(c=>c.mimeType.toLowerCase()==='video/'+codec.toLowerCase());
+if(!selected.length)throw new Error('This browser does not advertise '+codec+' receive support');
+transceiver.setCodecPreferences(selected);
+current.addEventListener('connectionstatechange',()=>{if(pc===current)statusEl.textContent='Connection: '+current.connectionState+' · '+codec});
+current.addEventListener('track',event=>{video.srcObject=event.streams[0];video.play().catch(e=>statusEl.textContent='Video autoplay blocked: '+e.message);});
+statusEl.textContent='Creating '+codec+' offer…';const offer=await current.createOffer();await current.setLocalDescription(offer);
+statusEl.textContent='Gathering direct LAN candidates…';await waitIce(current);
+const response=await fetch('/webrtc/offer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:current.localDescription.type,sdp:current.localDescription.sdp})});
+if(!response.ok)throw new Error(await response.text());const answer=await response.json();peerId=answer.peer_id;await current.setRemoteDescription(answer);
+startedAt=performance.now();stop.disabled=false;statusEl.textContent='Negotiated '+codec+'. Waiting for decoded frames…';
+statsTimer=setInterval(async()=>{if(pc!==current)return;try{
+const report=await current.getStats(),lines=['Codec requested: '+codec,'Connection: '+current.connectionState,'Elapsed: '+((performance.now()-startedAt)/1000).toFixed(1)+' s'];
+let inboundFound=false;
+report.forEach(s=>{if(s.type==='inbound-rtp'&&s.kind==='video'){inboundFound=true;const c=report.get(s.codecId);lines.push('Negotiated codec: '+(c?c.mimeType+' '+(c.sdpFmtpLine||''):'not reported'),'Packets received: '+(s.packetsReceived||0),'Bytes received: '+(s.bytesReceived||0),'Frames received: '+(s.framesReceived||0),'Frames decoded: '+(s.framesDecoded||0),'Frames dropped: '+(s.framesDropped||0),'Packets lost: '+(s.packetsLost||0),'NACKs / PLIs: '+(s.nackCount||0)+' / '+(s.pliCount||0),'TV decoder: '+(s.decoderImplementation||'not reported'));}});
+if(!inboundFound)lines.push('No inbound video RTP statistics yet');
+if(peerId){const sr=await fetch('/webrtc/stats?peer_id='+encodeURIComponent(peerId));if(sr.ok){const sender=await sr.json();lines.push('PC source frames generated: '+sender.source_frames_generated,'PC outbound encoder stats: '+JSON.stringify(sender.outbound));}}
+details.textContent=lines.join('\n');if(video.videoWidth)statusEl.textContent='Decoded '+video.videoWidth+'×'+video.videoHeight+' · '+codec+' · '+current.connectionState;
+}catch(e){details.textContent='Stats error: '+e.message;}},1000);
+}catch(error){statusEl.textContent='Test failed: '+error.message;details.textContent=String(error.stack||error);cleanup();}});
 </script></body></html>
