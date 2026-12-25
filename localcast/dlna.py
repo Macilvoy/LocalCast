@@ -131,13 +131,14 @@ class DlnaMediaServer:
             didl = f'<DIDL-Lite xmlns="{DIDL_NS}" xmlns:dc="{DC_NS}" xmlns:upnp="{UPNP_NS}"><container id="0" parentID="-1" restricted="1"><dc:title>LocalCast</dc:title><upnp:class>object.container</upnp:class></container></DIDL-Lite>'
             returned = 1
         else:
-            didl = f'''<DIDL-Lite xmlns="{DIDL_NS}" xmlns:dc="{DC_NS}" xmlns:upnp="{UPNP_NS}">
-<container id="0" parentID="-1" restricted="1" searchable="0"><dc:title>LocalCast</dc:title><upnp:class>object.container</upnp:class></container>
+            if starting_index == 0 and requested_count != 0:
+                didl = f'''<DIDL-Lite xmlns="{DIDL_NS}" xmlns:dc="{DC_NS}" xmlns:upnp="{UPNP_NS}">
 <item id="live" parentID="0" restricted="1"><dc:title>Live Desktop + Audio</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo="http-get:*:video/mpeg:*">{_xml(self.stream_url)}</res></item>
 </DIDL-Lite>'''
-            returned = 1 if starting_index <= 0 and requested_count != 0 else 0
-            if returned == 0:
-                didl = f'<DIDL-Lite xmlns="{DIDL_NS}" xmlns:dc="{DC_NS}" xmlns:upnp="{UPNP_NS}"><container id="0" parentID="-1" restricted="1"><dc:title>LocalCast</dc:title><upnp:class>object.container</upnp:class></container></DIDL-Lite>'
+                returned = 1
+            else:
+                didl = f'<DIDL-Lite xmlns="{DIDL_NS}" xmlns:dc="{DC_NS}" xmlns:upnp="{UPNP_NS}"></DIDL-Lite>'
+                returned = 0
         return {"Result": didl, "NumberReturned": str(returned), "TotalMatches": "1", "UpdateID": "1"}
 
     def soap_response(self, service: str, action: str, args: dict[str, str]) -> str:
