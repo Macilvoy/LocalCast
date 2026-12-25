@@ -1,0 +1,246 @@
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+DEFAULT_CONFIG = PACKAGE_DIR / "config.json"
+WEB_PAGE = PACKAGE_DIR / "web" / "index.html"
+LOG = logging.getLogger("localcast")
+
+
+def load_config(path: Path = DEFAULT_CONFIG) -> dict[str, Any]:
+    with path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def local_addresses() -> list[str]:
+    found: set[str] = set()
+    try:
+        host = socket.gethostname()
+        for item in socket.getaddrinfo(host, None, socket.AF_INET):
+            address = item[4][0]
+            if not address.startswith("127."):
+                found.add(address)
+    except OSError:
+        pass
+    return sorted(found)
+
+
+class StreamProcesses:
+    """Owns FFmpeg capture processes and stops them when clients disconnect."""
+
+    def __init__(self, config: dict[str, Any]):
+        self.config = config
+        self.ffmpeg = str(config.get("ffmpeg", "ffmpeg"))
+
+    def _check_ffmpeg(self) -> None:
+        if shutil.which(self.ffmpeg) is None and not Path(self.ffmpeg).is_file():
+            raise RuntimeError(
+                "FFmpeg was not found. Install FFmpeg and add ffmpeg.exe to PATH, "
+                "or set its full path in localcast/config.json."
+            )
+
+    def video_command(self) -> list[str]:
+        video = self.config["video"]
+        return [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-f", "gdigrab", "-framerate", str(int(video["fps"])),
+            "-video_size", f'{int(video["width"])}x{int(video["height"])}',
+            "-i", "desktop", "-an",
+            "-c:v", "mjpeg", "-q:v", str(int(video["jpeg_quality"])),
+            "-f", "image2pipe", "pipe:1",
+        ]
+
+    def audio_command(self) -> list[str]:
+        audio = self.config["audio"]
+        return [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-f", "wasapi", "-loopback", "1", "-i", "default",
+            "-vn", "-ac", "2", "-ar", str(int(audio["sample_rate"])),
+            "-b:a", str(audio["bitrate"]), "-f", "mp3", "pipe:1",
+        ]
+
+    def stream(self, command: list[str], kind: str):
+        self._check_ffmpeg()
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+        )
+        assert process.stdout is not None
+        LOG.info("Started %s capture (PID %s)", kind, process.pid)
+        try:
+            if kind == "video":
+                yield from self._jpeg_frames(process.stdout)
+            else:
+                while True:
+                    chunk = process.stdout.read(16 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+            LOG.info("Stopped %s capture", kind)
+
+    @staticmethod
+    def _jpeg_frames(pipe):
+        buffer = bytearray()
+        start_marker = b"\xff\xd8"
+        end_marker = b"\xff\xd9"
+        while True:
+            chunk = pipe.read(64 * 1024)
+            if not chunk:
+                return
+            buffer.extend(chunk)
+            while True:
+                start = buffer.find(start_marker)
+                if start < 0:
+                    if len(buffer) > 1:
+                        del buffer[:-1]
+                    break
+                if start:
+                    del buffer[:start]
+                end = buffer.find(end_marker, 2)
+                if end < 0:
+                    break
+                frame_end = end + 2
+                frame = bytes(buffer[:frame_end])
+                del buffer[:frame_end]
+                yield frame
+
+
+class LocalCastHandler(BaseHTTPRequestHandler):
+    server_version = "LocalCast/0.1"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        LOG.info("%s - %s", self.address_string(), fmt % args)
+
+    @property
+    def streams(self) -> StreamProcesses:
+        return self.server.streams  # type: ignore[attr-defined]
+
+    def _send_text(self, status: int, body: str, content_type: str = "text/plain; charset=utf-8"):
+        data = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            try:
+                page = WEB_PAGE.read_text(encoding="utf-8")
+            except OSError:
+                self._send_text(500, "LocalCast web page is missing.")
+                return
+            self._send_text(200, page, "text/html; charset=utf-8")
+            return
+
+        if self.path == "/health":
+            self._send_text(200, "ok\n")
+            return
+
+        if self.path == "/video.mjpg":
+            self._stream_response(
+                "multipart/x-mixed-replace; boundary=localcastframe",
+                self.streams.video_command(),
+                "video",
+                multipart=True,
+            )
+            return
+
+        if self.path == "/audio.mp3":
+            self._stream_response(
+                "audio/mpeg",
+                self.streams.audio_command(),
+                "audio",
+                multipart=False,
+            )
+            return
+
+        self._send_text(404, "Not found")
+
+    def _stream_response(self, content_type: str, command: list[str], kind: str, multipart: bool):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            for payload in self.streams.stream(command, kind):
+                if multipart:
+                    self.wfile.write(
+                        b"--localcastframe\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(payload)}\r\n\r\n".encode("ascii")
+                        + payload + b"\r\n"
+                    )
+                else:
+                    self.wfile.write(payload)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            LOG.debug("%s client disconnected", kind)
+        except (OSError, RuntimeError) as exc:
+            LOG.warning("%s stream ended: %s", kind, exc)
+        finally:
+            self.close_connection = True
+
+
+class LocalCastServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address, handler, config):
+        super().__init__(address, handler)
+        self.streams = StreamProcesses(config)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Stream this Windows desktop to a TV browser.")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    config = load_config(args.config)
+    ffmpeg = str(config.get("ffmpeg", "ffmpeg"))
+    if shutil.which(ffmpeg) is None and not Path(ffmpeg).is_file():
+        LOG.warning("FFmpeg is not currently on PATH; install it before starting a stream.")
+
+    host, port = str(config["host"]), int(config["port"])
+    server = LocalCastServer((host, port), LocalCastHandler, config)
+    LOG.info("LocalCast listening on %s:%s", host, port)
+    LOG.info("Open http://127.0.0.1:%s/ on this PC", port)
+    for address in local_addresses():
+        LOG.info("Open http://%s:%s/ on your TV", address, port)
+    LOG.info("Press Ctrl+C to stop LocalCast.")
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        LOG.info("Stopping LocalCast...")
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
