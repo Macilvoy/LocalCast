@@ -7,10 +7,10 @@ LocalCast streams your Windows desktop and system audio to a television browser 
 - Full-viewport cinema-style player with a minimal overlay that fades away.
 - Starts video and attempts audio automatically when the TV page loads.
 - Older TV browsers may block audible autoplay. If that happens, select **Start sound** once with the TV remote.
-- Starts in **Panasonic mode (480p / 15 FPS)**, a deliberately light MJPEG stream for older TV browsers. Choose 480p / 24 FPS or 720p+ profiles if the TV can handle more.
+- Starts in **Panasonic mode (480p / 15 FPS)** using MJPEG for broad browser compatibility. MJPEG is CPU- and bandwidth-intensive on older TVs; the quality selector changes resolution and frame rate but cannot make MJPEG hardware-decoded.
+- An experimental H.264 fragmented-MP4 endpoint is available for compatibility testing, but it is not used by the TV player because playback was unreliable in the target browser.
 - Captures the entire Windows desktop, then scales it to the selected output resolution without cropping; aspect ratio is preserved with letterboxing where needed.
 - Reconnect restarts both streams. Fullscreen is requested automatically where supported; the player fills the browser viewport otherwise.
-- Default TV video uses low-latency H.264 in fragmented MP4 (`/video.mp4`) to target the TV's hardware decoder; MJPEG remains available as a fallback at `/video.mjpg`. Audio remains a separate MP3 stream, so lip-sync is not guaranteed. **RTSP is not implemented and will not be used.**
 - Audio and video are separate streams; precise lip-sync is not guaranteed.
 
 ## Requirements and setup
@@ -25,12 +25,12 @@ LocalCast lists the Windows playback/render devices in the TV player’s **Audio
 
 ## Video performance
 
-Panasonic mode defaults to 480p/15 FPS H.264 Baseline in fragmented MP4 at a modest bitrate. The TX-32JSW354 manual documents H.264 for USB playback, but does not guarantee browser playback; the live MP4 path still needs verification on the TV. MJPEG remains available as a fallback. Actual FPS depends on PC capture/encoding load, Wi-Fi quality, and browser decoder support.
+Panasonic mode defaults to 480p/15 FPS MJPEG. This is a compatibility fallback, not an efficient live-video transport: the TV must decode every JPEG frame in software or browser-managed code, and the stream can consume substantial Wi-Fi bandwidth. The experimental `/video.mp4` endpoint emits H.264 Baseline fragmented MP4, but direct live MP4 playback was unreliable on the target TV browser and is not selected by the player. The TX-32JSW354 manual lists H.264 for USB playback; that does not establish browser-streaming support. Actual performance depends on PC capture/encoding load, Wi-Fi quality, and browser decoder support.
 
 ## Endpoints
 
 - `/` — full-screen TV player
-- `/video.mp4?profile=480p15` — Panasonic-friendly H.264 fragmented MP4, 480p / 15 FPS (default)\n- `/video.mjpg?profile=480p15` — MJPEG fallback, 480p / 15 FPS
+- `/video.mp4?profile=480p15` — experimental H.264 fragmented MP4 endpoint (not used by the player)\n- `/video.mjpg?profile=480p15` — default MJPEG stream, 480p / 15 FPS
 - `/video.mjpg?profile=480p24` — 480p / 24 FPS
 - `/video.mjpg?profile=720p60` — 720p / 60 FPS
 - `/video.mjpg?profile=1080p60` — 1080p / 60 FPS
