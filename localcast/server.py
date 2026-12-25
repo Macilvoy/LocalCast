@@ -70,11 +70,15 @@ class StreamProcesses:
 
     def audio_command(self) -> list[str]:
         audio = self.config["audio"]
+        device = str(audio.get("device", "default"))
         return [
-            self.ffmpeg, "-hide_banner", "-loglevel", "error",
-            "-f", "wasapi", "-loopback", "1", "-i", "default",
+            self.ffmpeg, "-hide_banner", "-loglevel", "warning",
+            "-thread_queue_size", "512",
+            "-f", "wasapi", "-loopback", "1", "-i", device,
             "-vn", "-ac", "2", "-ar", str(int(audio["sample_rate"])),
-            "-b:a", str(audio["bitrate"]), "-f", "mp3", "pipe:1",
+            "-b:a", str(audio["bitrate"]),
+            "-flush_packets", "1", "-write_xing", "0", "-id3v2_version", "0",
+            "-f", "mp3", "pipe:1",
         ]
 
     def stream(self, command: list[str], kind: str):
@@ -89,7 +93,7 @@ class StreamProcesses:
                 yield from self._jpeg_frames(process.stdout)
             else:
                 while True:
-                    chunk = process.stdout.read(16 * 1024)
+                    chunk = process.stdout.read(4096)
                     if not chunk:
                         break
                     yield chunk
@@ -131,7 +135,7 @@ class StreamProcesses:
 
 
 class LocalCastHandler(BaseHTTPRequestHandler):
-    server_version = "LocalCast/0.2"
+    server_version = "LocalCast/0.3"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         LOG.info("%s - %s", self.address_string(), fmt % args)
@@ -204,10 +208,10 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             for payload in self.streams.stream(command, kind):
                 if multipart:
                     packet = (
-                        b"--localcastframe\r\n"
-                        b"Content-Type: image/jpeg\r\n"
-                        + f"Content-Length: {len(payload)}\r\n\r\n".encode("ascii")
-                        + payload + b"\r\n"
+                        b"--localcastframe\\r\\n"
+                        b"Content-Type: image/jpeg\\r\\n"
+                        + f"Content-Length: {len(payload)}\\r\\n\\r\\n".encode("ascii")
+                        + payload + b"\\r\\n"
                     )
                 else:
                     packet = payload
