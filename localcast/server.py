@@ -89,6 +89,48 @@ class StreamProcesses:
     def __init__(self, config: dict[str, Any]):
         self.config = config
         self.ffmpeg = str(config.get("ffmpeg", "ffmpeg"))
+        self._h264_encoder_cache: str | None = None
+
+    def h264_encoder(self) -> str:
+        """Prefer NVENC, but verify this FFmpeg build and GPU can encode."""
+        configured = str(self.config.get("video", {}).get("h264_encoder", "auto")).casefold()
+        if configured in ("h264_nvenc", "libx264"):
+            return configured
+        if self._h264_encoder_cache is not None:
+            return self._h264_encoder_cache
+        self.check_ffmpeg()
+        probe = [
+            self.ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=64x64:r=1",
+            "-frames:v", "1", "-an", "-c:v", "h264_nvenc", "-f", "null", "-",
+        ]
+        try:
+            result = subprocess.run(probe, capture_output=True, text=True, timeout=15, check=False)
+            self._h264_encoder_cache = "h264_nvenc" if result.returncode == 0 else "libx264"
+            if self._h264_encoder_cache == "libx264":
+                detail = (result.stderr or "").strip().splitlines()
+                LOG.warning("NVENC probe failed; using CPU H.264 fallback: %s", detail[-1] if detail else "encoder unavailable")
+            else:
+                LOG.info("NVENC H.264 hardware encoder is available")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            LOG.warning("NVENC probe failed; using CPU H.264 fallback: %s", exc)
+            self._h264_encoder_cache = "libx264"
+        return self._h264_encoder_cache
+
+    def h264_video_args(self, bitrate: str, fps: int) -> list[str]:
+        """Return low-latency H.264 arguments, preferring NVIDIA NVENC."""
+        encoder = self.h264_encoder()
+        buffer_k = str(max(100, int(bitrate.rstrip("k")) // max(1, fps))) + "k"
+        if encoder == "h264_nvenc":
+            return [
+                "-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull",
+                "-rc", "cbr", "-b:v", bitrate, "-maxrate", bitrate,
+                "-bufsize", buffer_k, "-bf", "0",
+            ]
+        return [
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", buffer_k, "-bf", "0",
+        ]
 
     def check_ffmpeg(self) -> None:
         if shutil.which(self.ffmpeg) is None and not Path(self.ffmpeg).is_file():
@@ -117,28 +159,26 @@ class StreamProcesses:
             "-f", "image2pipe", "pipe:1",
         ]
 
-    def h264_command(self, profile: str = "480p15") -> list[str]:
-        """Build a low-latency H.264 Baseline fragmented-MP4 command."""
+    def h264_command(self, profile: str = "1080p60") -> list[str]:
+        """Build a low-latency H.264 fragmented-MP4 command for browser MSE."""
         profiles = self.config.get("video_profiles", {})
         if profile not in profiles:
             raise ValueError(f"Unknown video profile: {profile}")
         video = dict(self.config["video"])
         video.update(profiles[profile])
         width, height, fps = int(video["width"]), int(video["height"]), int(video["fps"])
-        bitrate = str(video.get("bitrate", "1800k" if width <= 854 else "3500k" if width <= 1280 else "5500k"))
-        buffer_k = str(max(1000, int(bitrate.rstrip("k")) * 2)) + "k"
+        bitrate = str(video.get("bitrate", "2500k" if width <= 854 else "6000k" if width <= 1280 else "12000k"))
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
             "-f", "gdigrab", "-draw_mouse", "1", "-framerate", str(fps), "-i", "desktop",
             "-an", "-vf",
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-            "-profile:v", "baseline", "-level:v", "3.1", "-b:v", bitrate,
-            "-maxrate", bitrate, "-bufsize", buffer_k,
+            *self.h264_video_args(bitrate, fps),
+            "-profile:v", "baseline", "-level:v", "4.2",
             "-g", str(fps * 2), "-keyint_min", str(fps * 2), "-sc_threshold", "0",
             "-pix_fmt", "yuv420p", "-threads", "0",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-            "-frag_duration", "1000000", "-f", "mp4", "pipe:1",
+            "-frag_duration", "500000", "-f", "mp4", "pipe:1",
         ]
 
 
@@ -150,7 +190,7 @@ class StreamProcesses:
         video = dict(self.config["video"])
         video.update(profiles[profile])
         width, height, fps = int(video["width"]), int(video["height"]), int(video["fps"])
-        bitrate = str(video.get("bitrate", "1200k" if width <= 854 else "2200k" if width <= 1280 else "4000k"))
+        bitrate = str(video.get("bitrate", "2500k" if width <= 854 else "6000k" if width <= 1280 else "12000k"))
         sample_rate = int(self.config["audio"]["sample_rate"])
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
@@ -160,9 +200,8 @@ class StreamProcesses:
             "-ac", "2", "-i", "pipe:0",
             "-map", "0:v:0", "-map", "1:a:0",
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-            "-profile:v", "baseline", "-level:v", "3.1", "-pix_fmt", "yuv420p",
-            "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", str(max(1000, int(bitrate.rstrip("k")) * 2)) + "k",
+            *self.h264_video_args(bitrate, fps),
+            "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
             "-g", str(fps * 2), "-keyint_min", str(fps * 2), "-sc_threshold", "0",
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
             "-mpegts_flags", "+resend_headers", "-muxdelay", "0", "-muxpreload", "0",
@@ -532,7 +571,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
         if path == "/dlna/live.ts":
             from urllib.parse import parse_qs
             query = parse_qs(parsed.query)
-            profile = query.get("profile", ["480p15"])[0]
+            profile = query.get("profile", ["1080p60"])[0]
             device = query.get("device", [None])[0]
             try:
                 self.streams.av_command(profile)
@@ -585,7 +624,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
 
         if path == "/video.mp4":
             from urllib.parse import parse_qs
-            profile = parse_qs(parsed.query).get("profile", ["480p15"])[0]
+            profile = parse_qs(parsed.query).get("profile", ["1080p60"])[0]
             try:
                 command = self.streams.h264_command(profile)
                 self.streams.check_ffmpeg()
