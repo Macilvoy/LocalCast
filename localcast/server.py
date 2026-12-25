@@ -99,6 +99,30 @@ class StreamProcesses:
             "-f", "image2pipe", "pipe:1",
         ]
 
+    def h264_command(self, profile: str = "480p15") -> list[str]:
+        """Build a low-latency H.264 Baseline fragmented-MP4 command."""
+        profiles = self.config.get("video_profiles", {})
+        if profile not in profiles:
+            raise ValueError(f"Unknown video profile: {profile}")
+        video = dict(self.config["video"])
+        video.update(profiles[profile])
+        width, height, fps = int(video["width"]), int(video["height"]), int(video["fps"])
+        bitrate = str(video.get("bitrate", "1800k" if width <= 854 else "3500k" if width <= 1280 else "5500k"))
+        buffer_k = str(max(1000, int(bitrate.rstrip("k")) * 2)) + "k"
+        return [
+            self.ffmpeg, "-hide_banner", "-loglevel", "warning",
+            "-f", "gdigrab", "-draw_mouse", "1", "-framerate", str(fps), "-i", "desktop",
+            "-an", "-vf",
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-profile:v", "baseline", "-level:v", "3.1", "-b:v", bitrate,
+            "-maxrate", bitrate, "-bufsize", buffer_k,
+            "-g", str(fps * 2), "-keyint_min", str(fps * 2), "-sc_threshold", "0",
+            "-pix_fmt", "yuv420p", "-threads", "0",
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+            "-frag_duration", "1000000", "-f", "mp4", "pipe:1",
+        ]
+
     def audio_command(self) -> list[str]:
         """Encode float PCM from the native WASAPI loopback capture into MP3.
 
@@ -336,6 +360,18 @@ class LocalCastHandler(BaseHTTPRequestHandler):
                 "multipart/x-mixed-replace; boundary=localcastframe",
                 command, "video", multipart=True,
             )
+            return
+
+        if path == "/video.mp4":
+            from urllib.parse import parse_qs
+            profile = parse_qs(parsed.query).get("profile", ["480p15"])[0]
+            try:
+                command = self.streams.h264_command(profile)
+                self.streams.check_ffmpeg()
+            except (KeyError, ValueError, RuntimeError) as exc:
+                self._send_text(400, str(exc))
+                return
+            self._stream_response("video/mp4", command, "h264", multipart=False)
             return
 
         if path == "/audio.mp3":
