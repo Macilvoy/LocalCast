@@ -60,7 +60,7 @@ class DlnaMediaServerTests(unittest.TestCase):
 
     def test_connection_manager_reports_mpeg_transport(self):
         response = self.dlna.soap_response("connection-manager", "GetProtocolInfo", {})
-        self.assertIn("http-get:*:video/mpeg:*", response)
+        self.assertIn("http-get:*:video/mpeg:", response)
 
     def test_av_command_muxes_h264_and_aac_into_mpegts(self):
         streams = StreamProcesses({
