@@ -1,6 +1,6 @@
 # LocalCast
 
-LocalCast streams your Windows desktop and system audio to a television browser over your private local network.
+LocalCast streams your Windows desktop and system audio to a television over your private local network, using a browser fallback or an experimental native DLNA route.
 
 ## TV experience
 
@@ -12,6 +12,14 @@ LocalCast streams your Windows desktop and system audio to a television browser 
 - Captures the entire Windows desktop, then scales it to the selected output resolution without cropping; aspect ratio is preserved with letterboxing where needed.
 - Reconnect restarts both streams. Fullscreen is requested automatically where supported; the player fills the browser viewport otherwise.
 - Audio and video are separate streams; precise lip-sync is not guaranteed.
+
+## Panasonic Audio Video Sharing (DLNA)
+
+LocalCast also advertises itself as a UPnP/DLNA media server on the local network. On the TV, enable **Settings → System → More → Audio Video Sharing**, then open **Sources → Audio Video Sharing**. Select **LocalCast Desktop Stream**, then open **Live Desktop + Audio**. This route uses one H.264 Baseline + AAC MPEG-TS stream rather than separate MJPEG and MP3 browser streams.
+
+The live item is intentionally exposed as a continuous HTTP media resource. Some DLNA televisions only accept finite files from a media server, so live playback compatibility is not guaranteed until tested on the actual TV. If the item appears but does not start, or starts and stops, use the browser player as a fallback and report the TV's exact behavior.
+
+DLNA discovery uses UDP multicast port 1900; media playback uses the configured LocalCast HTTP port (8765 by default). Allow LocalCast/Python through Windows Firewall on your **Private** network for both UDP 1900 and TCP 8765. Keep the PC and TV on the same non-guest LAN.
 
 ## Requirements and setup
 
