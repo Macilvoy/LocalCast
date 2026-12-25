@@ -9,7 +9,8 @@ LocalCast streams your Windows desktop and system audio to a television over you
 - The browser player attempts 1080p60 first. If MSE/H.264 is unsupported, it explicitly falls back to the MJPEG compatibility path at 480p15 and reports that fallback in the player.
 - Older TV browsers may block audible autoplay. If that happens, select **Start sound** once with the TV remote.
 - Captures the entire Windows desktop, scales without cropping, and preserves aspect ratio with letterboxing where needed.
-- Audio remains a separate WASAPI loopback stream. Precise audio/video synchronization is not guaranteed.
+- Browser playback uses one fragmented-MP4 Media Source Extensions stream containing H.264 video and AAC system audio, so the TV decodes synchronized audio/video through a single media element.
+- The **Start sound** control unmutes that combined stream after the TV remote supplies a user gesture. The audio output selector restarts the combined capture using the selected Windows playback device.
 - Reconnect restarts the streams. Fullscreen is requested automatically where supported.
 
 ## Panasonic Audio Video Sharing (DLNA)
@@ -34,7 +35,7 @@ LocalCast lists the Windows playback/render devices in the TV player’s **Audio
 
 The default target is 1920×1080 at 60 FPS using H.264 at a controlled 12 Mbps video bitrate. The server probes whether FFmpeg can actually use the NVIDIA NVENC hardware encoder, then selects NVENC for low-latency encoding or falls back to libx264 if the probe fails. NVENC is preferred on systems such as a GTX 1650 because real-time 1080p60 CPU encoding can be unnecessarily expensive. Encoder availability and GPU/driver initialization are checked by a one-frame runtime probe; logs state which encoder was selected.
 
-The browser path uses fragmented MP4 over HTTP and Media Source Extensions. Changing the quality selector replaces only the video capture session; it does not restart the independent WASAPI audio stream. Browser MediaSource sessions are generation-guarded so delayed events from a previous quality cannot take over the new stream, and old buffered video is trimmed to keep memory bounded. The TV browser must support MSE with H.264 Baseline at the selected profile/level. If it does not, LocalCast falls back to the legacy MJPEG compatibility stream at 480p15; this fallback is deliberately not presented as equivalent quality. The TV's actual browser support must be confirmed on the television itself.
+The browser path uses fragmented MP4 over HTTP and Media Source Extensions. One FFmpeg process receives desktop capture and WASAPI loopback PCM, encodes H.264 + AAC, and muxes both tracks into the same fMP4 timeline. Changing quality or the selected audio output restarts this combined session; the browser no longer needs to run a second MP3 playback pipeline. Browser MediaSource sessions are generation-guarded so delayed events from a previous quality cannot take over the new stream, and old buffered video is trimmed to keep memory bounded. The TV browser must support MSE with H.264 Baseline at the selected profile/level. If it does not, LocalCast falls back to the legacy MJPEG compatibility stream at 480p15; this fallback is deliberately not presented as equivalent quality. The TV's actual browser support must be confirmed on the television itself.
 
 The DLNA live item also emits H.264/AAC MPEG-TS, defaulting to 1080p60. DLNA playback remains dependent on the TV accepting a live, indefinite HTTP resource. Cloudflare Tunnel is not the recommended video transport: use the direct private LAN address for the TV so the stream avoids an Internet relay. Keep the PC and TV on the same non-guest network and allow TCP 8765 plus UDP 1900 through Windows Firewall.
 
@@ -43,7 +44,8 @@ The H.264 target is a product target, not a guarantee of 60 displayed frames per
 ## Endpoints
 
 - `/` — full-screen TV player; starts with H.264 1080p60 via Media Source Extensions when supported
-- `/video.mp4?profile=1080p60` — primary H.264 fragmented-MP4 stream, 1080p / 60 FPS
+- `/av.mp4?profile=1080p60&device=DEVICE_NAME` — primary combined H.264 + AAC fragmented-MP4 browser stream, 1080p / 60 FPS
+- `/video.mp4?profile=1080p60` — video-only H.264 fragmented-MP4 diagnostic stream, 1080p / 60 FPS
 - `/video.mp4?profile=720p60` — H.264 fragmented-MP4 stream, 720p / 60 FPS
 - `/video.mp4?profile=480p24` — H.264 fragmented-MP4 stream, 480p / 24 FPS
 - `/video.mjpg?profile=480p15` — compatibility MJPEG stream, 480p / 15 FPS
