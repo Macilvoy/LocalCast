@@ -684,6 +684,10 @@ class LocalCastHandler(BaseHTTPRequestHandler):
         self.send_header("Pragma", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
+        started_at = time.monotonic()
+        payload_count = 0
+        byte_count = 0
+        end_reason = "stream_eof"
         try:
             for payload in self.streams.stream(command, kind):
                 if multipart:
@@ -697,11 +701,18 @@ class LocalCastHandler(BaseHTTPRequestHandler):
                     packet = payload
                 self.wfile.write(packet)
                 self.wfile.flush()
+                payload_count += 1
+                byte_count += len(payload)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            LOG.debug("%s client disconnected", kind)
+            end_reason = "client_disconnect"
         except (OSError, RuntimeError) as exc:
+            end_reason = "write_or_stream_error"
             LOG.warning("%s stream ended: %s", kind, exc)
         finally:
+            LOG.info(
+                "HTTP %s response ended (reason=%s, payloads_sent=%d, bytes_sent=%d, duration=%.2fs)",
+                kind, end_reason, payload_count, byte_count, time.monotonic() - started_at,
+            )
             self.close_connection = True
 
 
