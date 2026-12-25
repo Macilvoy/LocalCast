@@ -61,3 +61,8 @@ The default listener is `0.0.0.0:8765`, accessible on the LAN. No authentication
 ## Tests
 
 Run `py -m unittest discover -s tests -v`. GitHub Actions runs on Windows with Python 3.11, 3.12, and 3.13. CI does not replace real FFmpeg capture or Panasonic TV playback tests.
+
+
+## Low-latency playback
+
+The browser player bounds its Media Source Extensions buffer and periodically corrects playback toward the newest buffered frame when decoder lag builds up. FFmpeg uses a deliberately small desktop capture queue to reduce stale-frame accumulation when a client temporarily falls behind. The 1080p60 profile remains available; lower profiles are optional bandwidth/decoder-load choices.
