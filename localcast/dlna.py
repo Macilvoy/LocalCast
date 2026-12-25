@@ -4,10 +4,8 @@ import html
 import logging
 import socket
 import threading
-import time
 import uuid
 import xml.etree.ElementTree as ET
-from urllib.parse import urlsplit
 
 LOG = logging.getLogger("localcast.dlna")
 SSDP_GROUP = "239.255.255.250"
@@ -133,7 +131,7 @@ class DlnaMediaServer:
         else:
             if starting_index == 0:
                 didl = f'''<DIDL-Lite xmlns="{DIDL_NS}" xmlns:dc="{DC_NS}" xmlns:upnp="{UPNP_NS}">
-<item id="live" parentID="0" restricted="1"><dc:title>Live Desktop + Audio</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo="http-get:*:video/mpeg:*">{_xml(self.stream_url)}</res></item>
+<item id="live" parentID="0" restricted="1"><dc:title>Live Desktop + Audio</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo="http-get:*:video/mpeg:DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000">{_xml(self.stream_url)}</res></item>
 </DIDL-Lite>'''
                 returned = 1
             else:
@@ -160,11 +158,11 @@ class DlnaMediaServer:
                 raise ValueError("Unsupported ContentDirectory action")
         elif service == "connection-manager":
             if action == "GetProtocolInfo":
-                result = {"Source": "http-get:*:video/mpeg:*", "Sink": ""}
+                result = {"Source": "http-get:*:video/mpeg:DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000", "Sink": ""}
             elif action == "GetCurrentConnectionIDs":
                 result = {"ConnectionIDs": "0"}
             elif action == "GetCurrentConnectionInfo":
-                result = {"RcsID": "-1", "AVTransportID": "-1", "ProtocolInfo": "http-get:*:video/mpeg:*", "PeerConnectionManager": "", "PeerConnectionID": "-1", "Direction": "Output", "Status": "OK"}
+                result = {"RcsID": "-1", "AVTransportID": "-1", "ProtocolInfo": "http-get:*:video/mpeg:DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000", "PeerConnectionManager": "", "PeerConnectionID": "-1", "Direction": "Output", "Status": "OK"}
             else:
                 raise ValueError("Unsupported ConnectionManager action")
         else:
