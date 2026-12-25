@@ -42,14 +42,12 @@ The H.264 target is a product target, not a guarantee of 60 displayed frames per
 
 ## Endpoints
 
-- `/` — full-screen TV player
-- `/video.mp4?profile=1080p60` — experimental H.264 fragmented MP4 endpoint (not used by the player)\n- `/video.mjpg?profile=480p15` — MJPEG compatibility fallback, 480p / 15 FPS
-- `/video.mjpg?profile=480p24` — 480p / 24 FPS
-- `/video.mjpg?profile=720p60` — 720p / 60 FPS
+- `/` — full-screen TV player; starts with H.264 1080p60 via Media Source Extensions when supported
 - `/video.mp4?profile=1080p60` — primary H.264 fragmented-MP4 stream, 1080p / 60 FPS
-- `/video.mjpg?profile=720p30` — 720p / 30 FPS
-- `/video.mjpg?profile=1080p30` — 1080p / 30 FPS
-- `/video.mjpg?profile=720p15` — 720p / 15 FPS
+- `/video.mp4?profile=720p60` — H.264 fragmented-MP4 stream, 720p / 60 FPS
+- `/video.mp4?profile=480p24` — H.264 fragmented-MP4 stream, 480p / 24 FPS
+- `/video.mjpg?profile=480p15` — compatibility MJPEG stream, 480p / 15 FPS
+- `/dlna/live.ts` — H.264/AAC MPEG-TS stream for DLNA players (default 1080p60)
 - `/audio-devices` — available Windows playback devices (JSON)
 - `/audio.mp3?device=DEVICE_NAME` — system audio from the selected playback device
 - `/health` — health response
