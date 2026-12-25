@@ -604,6 +604,22 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             return
 
 
+        if parsed.path == "/webrtc/stats":
+            from urllib.parse import parse_qs
+            peer_id = parse_qs(parsed.query).get("peer_id", [""])[0]
+            if not peer_id or len(peer_id) > 64 or any(ch not in "0123456789abcdef" for ch in peer_id):
+                self._send_text(400, "A valid diagnostic peer_id is required")
+                return
+            try:
+                stats = self.server.webrtc.get_stats(peer_id)
+                self._send_text(200, json.dumps(stats), "application/json; charset=utf-8")
+            except KeyError as exc:
+                self._send_text(404, str(exc))
+            except Exception as exc:
+                LOG.exception("Unable to read WebRTC diagnostic stats")
+                self._send_text(503, str(exc))
+            return
+
         if path == "/dlna/device.xml":
             self._send_text(200, self.server.dlna.device_xml(), "text/xml; charset=utf-8")
             return
