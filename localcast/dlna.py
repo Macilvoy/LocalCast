@@ -205,6 +205,8 @@ class DlnaMediaServer:
         return True
 
     def stop(self) -> None:
+        if self._socket:
+            self._notify("ssdp:byebye")
         self._stop.set()
         if self._socket:
             self._socket.close()
@@ -268,7 +270,6 @@ class DlnaMediaServer:
                 DEVICE_TYPE: DEVICE_TYPE,
                 CONTENT_TYPE: CONTENT_TYPE,
                 CONNECTION_TYPE: CONNECTION_TYPE,
-                "ssdp:all": "ssdp:all",
             }
             if target.casefold() not in {key.casefold() for key in advertised}:
                 continue
@@ -280,7 +281,7 @@ class DlnaMediaServer:
                     f"LOCATION: {self.base_url}/dlna/device.xml\r\n"
                     'SERVER: Windows/10 UPnP/1.1 LocalCast/0.6\r\n'
                     f"ST: {st}\r\n"
-                    f"USN: {self.udn if st == self.udn or st == 'upnp:rootdevice' else self.udn + '::' + st}\r\n\r\n"
+                    f"USN: {self.udn if st == self.udn else self.udn + '::' + st}\r\n\r\n"
                 )
                 try:
                     self._socket.sendto(response.encode("utf-8"), sender)
