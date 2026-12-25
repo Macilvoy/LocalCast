@@ -12,8 +12,10 @@ class StreamCommandTests(unittest.TestCase):
     def setUp(self):
         self.config = {
             "ffmpeg": "ffmpeg",
-            "video": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
+            "video": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
             "video_profiles": {
+                "720p60": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
+                "1080p60": {"width": 1920, "height": 1080, "fps": 60, "jpeg_quality": 6},
                 "720p30": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
                 "1080p30": {"width": 1920, "height": 1080, "fps": 30, "jpeg_quality": 6},
                 "720p15": {"width": 1280, "height": 720, "fps": 15, "jpeg_quality": 5},
@@ -24,36 +26,31 @@ class StreamCommandTests(unittest.TestCase):
         self.streams = StreamProcesses(self.config)
 
     def test_1080p_command(self):
-        command = self.streams.video_command("1080p30")
+        command = self.streams.video_command("1080p60")
         self.assertIn("1920x1080", command)
-        self.assertIn("30", command)
+        self.assertIn("60", command)
         self.assertIn("gdigrab", command)
         self.assertIn("mjpeg", command)
 
     def test_720p_command(self):
-        command = self.streams.video_command("720p30")
+        command = self.streams.video_command("720p60")
         self.assertIn("1280x720", command)
-        self.assertIn("30", command)
+        self.assertIn("60", command)
 
     def test_unknown_profile_is_rejected(self):
         with self.assertRaises(ValueError):
             self.streams.video_command("4k")
 
-    def test_audio_uses_wasapi_loopback_and_streaming_mp3_options(self):
+    def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
         command = self.streams.audio_command()
-        self.assertIn("wasapi", command)
-        self.assertIn("-loopback", command)
+        self.assertIn("f32le", command)
+        self.assertIn("pipe:0", command)
         self.assertIn("mp3", command)
         self.assertIn("192k", command)
         self.assertIn("libmp3lame", command)
         self.assertIn("-flush_packets", command)
         self.assertIn("-write_xing", command)
-        self.assertIn("default", command)
-
-    def test_audio_device_can_be_configured(self):
-        self.config["audio"]["device"] = "Speakers (High Definition Audio)"
-        self.assertEqual(self.streams.audio_command()[self.streams.audio_command().index("-i") + 1],
-                         "Speakers (High Definition Audio)")
+        self.assertNotIn("wasapi", command)
 
     def test_jpeg_parser_handles_noise_and_multiple_frames(self):
         first = b"\xff\xd8first-frame\xff\xd9"
