@@ -85,7 +85,20 @@ class StreamProcesses:
             "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1",
         ]
 
-    def audio_stream(self):
+    def audio_devices(self) -> dict[str, Any]:
+        """Return selectable Windows playback devices and the current default."""
+        try:
+            import soundcard as sc
+        except ImportError as exc:
+            raise RuntimeError("Audio device discovery requires the soundcard package. Run install.bat again.") from exc
+        default = sc.default_speaker()
+        speakers = sc.all_speakers()
+        return {
+            "default": default.name if default else None,
+            "devices": [{"name": item.name, "is_default": bool(default and item.name == default.name)} for item in speakers],
+        }
+
+    def audio_stream(self, device_name: str | None = None):
         """Capture the actual Windows playback mix with WASAPI and encode MP3."""
         try:
             import soundcard as sc
@@ -97,7 +110,7 @@ class StreamProcesses:
 
         audio = self.config["audio"]
         sample_rate = int(audio["sample_rate"])
-        requested_device = str(audio.get("device", "default"))
+        requested_device = str(device_name if device_name is not None else audio.get("device", "default"))
         speakers = sc.all_speakers()
         if requested_device.casefold() == "default":
             speaker = sc.default_speaker()
@@ -275,7 +288,9 @@ class LocalCastHandler(BaseHTTPRequestHandler):
         if path == "/audio.mp3":
             try:
                 self.streams.check_ffmpeg()
-                audio_chunks = self.streams.audio_stream()
+                from urllib.parse import parse_qs
+                selected = parse_qs(parsed.query).get("device", [None])[0]
+                audio_chunks = self.streams.audio_stream(selected)
                 first_chunk = next(audio_chunks, None)
                 if first_chunk is None:
                     self._send_text(503, "Audio capture produced no data. Check the LocalCast console for the WASAPI error.")
