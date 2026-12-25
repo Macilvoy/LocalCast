@@ -309,10 +309,18 @@ class StreamProcesses:
         with _com_apartment():
             default = sc.default_speaker()
             speakers = sc.all_speakers()
-        return {
-            "default": default.name if default else None,
-            "devices": [{"name": item.name, "is_default": bool(default and item.name == default.name)} for item in speakers],
-        }
+            # soundcard resolves Media Foundation device names lazily. Read
+            # every name before leaving this thread's COM apartment; otherwise
+            # the property access can fail with CO_E_NOTINITIALIZED (0x800401F0).
+            default_name = default.name if default else None
+            device_entries = []
+            for item in speakers:
+                name = item.name
+                device_entries.append({
+                    "name": name,
+                    "is_default": bool(default_name and name == default_name),
+                })
+        return {"default": default_name, "devices": device_entries}
 
     def audio_stream(self, device_name: str | None = None):
         """Capture audio without pre-initializing COM before soundcard imports."""
