@@ -175,10 +175,10 @@ class StreamProcesses:
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
             "-profile:v", "baseline", "-level:v", "4.2",
-            " -g", str(fps), "-keyint_min", str(fps),
+            "-g", str(fps), "-keyint_min", str(fps),
             "-pix_fmt", "yuv420p", "-threads", "0",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-            " -frag_duration", "200000", "-f", "mp4", "pipe:1",
+            "-frag_duration", "200000", "-f", "mp4", "pipe:1",
         ]
 
 
@@ -202,7 +202,7 @@ class StreamProcesses:
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
-            " -g", str(fps), "-keyint_min", str(fps),
+            "-g", str(fps), "-keyint_min", str(fps),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
             "-mpegts_flags", "+resend_headers", "-muxdelay", "0", "-muxpreload", "0",
             "-flush_packets", "1", "-f", "mpegts", "pipe:1",
@@ -228,11 +228,11 @@ class StreamProcesses:
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
-            " -g", str(fps), "-keyint_min", str(fps),
+            "-g", str(fps), "-keyint_min", str(fps),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
             "-max_interleave_delta", "0", "-avoid_negative_ts", "make_zero",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-            " -frag_duration", "200000", "-flush_packets", "1",
+            "-frag_duration", "200000", "-flush_packets", "1",
             "-f", "mp4", "pipe:1",
         ]
 
