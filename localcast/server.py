@@ -172,17 +172,18 @@ class StreamProcesses:
         """Capture desktop plus WASAPI loopback and mux H.264/AAC as MPEG-TS."""
         import soundcard as sc
         sample_rate = int(self.config["audio"]["sample_rate"])
-        # soundcard initializes COM when imported. Do not initialize it a
-        # second time on this thread: its Media Foundation wrapper treats the
-        # successful-but-already-initialized S_FALSE result as an error.
-        speakers = sc.all_speakers()
         requested = str(device_name if device_name is not None else self.config["audio"].get("device", "default"))
-        speaker = sc.default_speaker() if requested.casefold() == "default" else next(
-            (item for item in speakers if item.name == requested), None
-        )
-        if speaker is None:
-            raise RuntimeError(f'Playback device "{requested}" was not found.')
-        loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
+        # HTTP requests run on worker threads that may not have COM initialized.
+        # Initialize COM for device enumeration and loopback endpoint creation;
+        # the recorder thread initializes its own apartment below.
+        with _com_apartment():
+            speakers = sc.all_speakers()
+            speaker = sc.default_speaker() if requested.casefold() == "default" else next(
+                (item for item in speakers if item.name == requested), None
+            )
+            if speaker is None:
+                raise RuntimeError(f'Playback device "{requested}" was not found.')
+            loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
         self.check_ffmpeg()
         process = subprocess.Popen(
             self.av_command(profile), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -260,9 +261,11 @@ class StreamProcesses:
             import soundcard as sc
         except ImportError as exc:
             raise RuntimeError("Audio device discovery requires the soundcard package. Run install.bat again.") from exc
-        # Let soundcard own COM initialization on this request thread.
-        default = sc.default_speaker()
-        speakers = sc.all_speakers()
+        # HTTP request handlers run on worker threads; initialize COM for
+        # soundcard's Media Foundation device enumeration on this thread.
+        with _com_apartment():
+            default = sc.default_speaker()
+            speakers = sc.all_speakers()
         return {
             "default": default.name if default else None,
             "devices": [{"name": item.name, "is_default": bool(default and item.name == default.name)} for item in speakers],
@@ -285,20 +288,23 @@ class StreamProcesses:
         audio = self.config["audio"]
         sample_rate = int(audio["sample_rate"])
         requested_device = str(device_name if device_name is not None else audio.get("device", "default"))
-        speakers = sc.all_speakers()
-        if requested_device.casefold() == "default":
-            speaker = sc.default_speaker()
-        else:
-            speaker = next((item for item in speakers if item.name == requested_device), None)
+        # Device discovery happens on an HTTP worker thread, so establish
+        # its COM apartment before calling the Media Foundation backend.
+        with _com_apartment():
+            speakers = sc.all_speakers()
+            if requested_device.casefold() == "default":
+                speaker = sc.default_speaker()
+            else:
+                speaker = next((item for item in speakers if item.name == requested_device), None)
+                if speaker is None:
+                    names = ", ".join(item.name for item in speakers) or "(none found)"
+                    raise RuntimeError(
+                        f'Playback device "{requested_device}" was not found. '
+                        f"Available output devices: {names}"
+                    )
             if speaker is None:
-                names = ", ".join(item.name for item in speakers) or "(none found)"
-                raise RuntimeError(
-                    f'Playback device "{requested_device}" was not found. '
-                    f"Available output devices: {names}"
-                )
-        if speaker is None:
-            raise RuntimeError("Windows has no default playback device. Connect/select speakers first.")
-        loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
+                raise RuntimeError("Windows has no default playback device. Connect/select speakers first.")
+            loopback = sc.get_microphone(id=speaker.name, include_loopback=True)
         command = self.audio_command()
         self.check_ffmpeg()
         process = subprocess.Popen(
