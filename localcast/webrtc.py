@@ -4,7 +4,6 @@ import asyncio
 import logging
 import threading
 import uuid
-from fractions import Fraction
 from typing import Any
 
 LOG = logging.getLogger("localcast.webrtc")
@@ -37,7 +36,6 @@ class WebRtcTestService:
     async def _create_answer(self, offer_sdp: str, offer_type: str) -> dict[str, str]:
         try:
             from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack
-            from aiortc import RTCRtpSender
             from av import VideoFrame
         except ImportError as exc:
             raise RuntimeError("WebRTC test dependencies are missing. Re-run install.bat.") from exc
@@ -53,13 +51,9 @@ class WebRtcTestService:
                 frame = VideoFrame(width=width, height=height, format="yuv420p")
                 # Moving luma bars create an obvious visual change and avoid a
                 # static frame being mistaken for a successfully running stream.
-                y = bytearray(width * height)
                 phase = self.frames_generated % width
-                for row in range(height):
-                    offset = row * width
-                    for col in range(width):
-                        y[offset + col] = 220 if ((col + phase) // 80) % 2 else 32
-                frame.planes[0].update(bytes(y))
+                row = bytes(220 if ((col + phase) // 80) % 2 else 32 for col in range(width))
+                frame.planes[0].update(row * height)
                 frame.planes[1].update(bytes([90]) * frame.planes[1].buffer_size)
                 frame.planes[2].update(bytes([200]) * frame.planes[2].buffer_size)
                 frame.pts = pts
