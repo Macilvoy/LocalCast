@@ -208,10 +208,10 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             for payload in self.streams.stream(command, kind):
                 if multipart:
                     packet = (
-                        b"--localcastframe\\r\\n"
-                        b"Content-Type: image/jpeg\\r\\n"
-                        + f"Content-Length: {len(payload)}\\r\\n\\r\\n".encode("ascii")
-                        + payload + b"\\r\\n"
+                        b"--localcastframe\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(payload)}\r\n\r\n".encode("ascii")
+                        + payload + b"\r\n"
                     )
                 else:
                     packet = payload
