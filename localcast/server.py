@@ -222,7 +222,7 @@ class StreamProcesses:
 
 
 class LocalCastHandler(BaseHTTPRequestHandler):
-    server_version = "LocalCast/0.3"
+    server_version = "LocalCast/0.5"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         LOG.info("%s - %s", self.address_string(), fmt % args)
@@ -280,8 +280,9 @@ class LocalCastHandler(BaseHTTPRequestHandler):
                 if first_chunk is None:
                     self._send_text(503, "Audio capture produced no data. Check the LocalCast console for the WASAPI error.")
                     return
-            except (KeyError, RuntimeError, OSError, StopIteration) as exc:
-                self._send_text(503, str(exc))
+            except Exception as exc:
+                LOG.exception("Unable to start system-audio stream")
+                self._send_text(503, f"Unable to start system-audio capture: {exc}")
                 return
             self._stream_audio_response(audio_chunks, first_chunk)
             return
@@ -306,6 +307,9 @@ class LocalCastHandler(BaseHTTPRequestHandler):
         except OSError as exc:
             LOG.warning("audio stream ended: %s", exc)
         finally:
+            close = getattr(chunks, "close", None)
+            if close:
+                close()
             self.close_connection = True
 
     def _stream_response(self, content_type: str, command: list[str], kind: str, multipart: bool):
