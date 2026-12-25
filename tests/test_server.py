@@ -70,6 +70,19 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("-g", command)
         self.assertIn("12000k", command)
 
+    def test_combined_av_command_is_fragmented_mp4_with_h264_and_aac(self):
+        self.streams.h264_encoder = lambda: "h264_nvenc"
+        command = self.streams.av_mp4_command("1080p60")
+        self.assertIn("h264_nvenc", command)
+        self.assertIn("aac", command)
+        self.assertIn("12000k", command)
+        self.assertIn("f32le", command)
+        self.assertIn("pipe:0", command)
+        self.assertIn("mp4", command)
+        self.assertIn("pipe:1", command)
+        self.assertTrue(any("empty_moov" in item for item in command))
+        self.assertNotIn("mpegts", command)
+
     def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
         command = self.streams.audio_command()
         self.assertIn("f32le", command)
@@ -180,6 +193,12 @@ class LocalCastHttpTests(unittest.TestCase):
 
     def test_invalid_video_profile_returns_bad_request(self):
         self.connection.request("GET", "/video.mjpg?profile=4k")
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 400)
+        self.assertIn(b"Unknown video profile", response.read())
+
+    def test_invalid_combined_av_profile_returns_bad_request(self):
+        self.connection.request("GET", "/av.mp4?profile=4k")
         response = self.connection.getresponse()
         self.assertEqual(response.status, 400)
         self.assertIn(b"Unknown video profile", response.read())
