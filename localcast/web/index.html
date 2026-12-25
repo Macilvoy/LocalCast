@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LocalCast</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #10151d; color: #f4f6f8;
+           font: 20px Arial, sans-serif; text-align: center; }
+    h1 { font-size: 30px; }
+    p { color: #c4ccd6; }
+    button { display: inline-block; margin: 8px; padding: 16px 22px;
+             border: 0; border-radius: 6px; background: #2878d0;
+             color: white; font-size: 19px; }
+    button.stop { background: #555f6d; }
+    #screen { display: block; width: 100%; max-height: 72vh; object-fit: contain;
+              margin: 18px auto 0; background: #000; }
+    #status { min-height: 1.5em; color: #a9d5ff; }
+    audio { width: min(100%, 420px); margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>LocalCast</h1>
+  <p>Stream this PC to your TV over your home network.</p>
+  <div>
+    <button onclick="startVideo()">Start video</button>
+    <button class="stop" onclick="stopVideo()">Stop video</button>
+  </div>
+  <img id="screen" alt="Desktop stream will appear here">
+  <div>
+    <button onclick="startAudio()">Start system audio</button>
+    <button class="stop" onclick="stopAudio()">Stop audio</button>
+  </div>
+  <audio id="audio" controls></audio>
+  <p id="status">Ready. Start video and audio separately.</p>
+  <script>
+    var screenElement = document.getElementById('screen');
+    var audioElement = document.getElementById('audio');
+    var statusElement = document.getElementById('status');
+    function startVideo() {
+      screenElement.src = '/video.mjpg?t=' + new Date().getTime();
+      statusElement.innerHTML = 'Connecting to desktop video...';
+      screenElement.onload = function() { statusElement.innerHTML = 'Video connected.'; };
+    }
+    function stopVideo() {
+      screenElement.src = '';
+      statusElement.innerHTML = 'Video stopped.';
+    }
+    function startAudio() {
+      audioElement.src = '/audio.mp3?t=' + new Date().getTime();
+      audioElement.play();
+      statusElement.innerHTML = 'Connecting to system audio...';
+    }
+    function stopAudio() {
+      audioElement.pause();
+      audioElement.removeAttribute('src');
+      audioElement.load();
+      statusElement.innerHTML = 'Audio stopped.';
+    }
+  </script>
+</body>
+</html>
