@@ -27,15 +27,17 @@ class StreamCommandTests(unittest.TestCase):
 
     def test_1080p_command(self):
         command = self.streams.video_command("1080p60")
-        self.assertIn("1920x1080", command)
+        self.assertIn("scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2", command)
         self.assertIn("60", command)
         self.assertIn("gdigrab", command)
         self.assertIn("mjpeg", command)
+        self.assertNotIn("-video_size", command)
 
     def test_720p_command(self):
         command = self.streams.video_command("720p60")
-        self.assertIn("1280x720", command)
+        self.assertIn("scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2", command)
         self.assertIn("60", command)
+        self.assertNotIn("-video_size", command)
 
     def test_unknown_profile_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -127,8 +129,9 @@ class LocalCastHttpTests(unittest.TestCase):
 
     def test_default_video_profile_is_720p60(self):
         profile = self.server.streams.video_command()
-        self.assertIn("1280x720", profile)
+        self.assertIn("scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2", profile)
         self.assertIn("60", profile)
+        self.assertNotIn("-video_size", profile)
 
     def test_audio_devices_endpoint_returns_selectable_outputs(self):
         self.server.streams.audio_devices = lambda: {
