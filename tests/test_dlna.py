@@ -72,7 +72,7 @@ class DlnaMediaServerTests(unittest.TestCase):
         command = streams.av_command("480p15")
         self.assertIn("gdigrab", command)
         self.assertIn("f32le", command)
-        self.assertIn("libx264", command)
+        self.assertIn("baseline", command)
         self.assertIn("aac", command)
         self.assertIn("mpegts", command)
         self.assertIn("pipe:0", command)
