@@ -69,6 +69,7 @@ class DlnaMediaServerTests(unittest.TestCase):
             "video_profiles": {"480p15": {"width": 854, "height": 480, "fps": 15}},
             "audio": {"sample_rate": 48000, "bitrate": "192k"},
         })
+        streams.h264_encoder = lambda: "libx264"
         command = streams.av_command("480p15")
         self.assertIn("gdigrab", command)
         self.assertIn("f32le", command)
