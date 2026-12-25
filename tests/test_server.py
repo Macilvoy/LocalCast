@@ -16,8 +16,8 @@ class StreamCommandTests(unittest.TestCase):
             "video_profiles": {
                 "480p15": {"width": 854, "height": 480, "fps": 15, "jpeg_quality": 8},
                 "480p24": {"width": 854, "height": 480, "fps": 24, "jpeg_quality": 8},
-                "720p60": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
-                "1080p60": {"width": 1920, "height": 1080, "fps": 60, "jpeg_quality": 6},
+                "720p60": {"width": 1280, "height": 720, "fps": 60, "bitrate": "6000k"},
+                "1080p60": {"width": 1920, "height": 1080, "fps": 60, "bitrate": "12000k"},
                 "720p30": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
                 "1080p30": {"width": 1920, "height": 1080, "fps": 30, "jpeg_quality": 6},
                 "720p15": {"width": 1280, "height": 720, "fps": 15, "jpeg_quality": 5},
@@ -45,14 +45,23 @@ class StreamCommandTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.streams.video_command("4k")
 
-    def test_h264_command_is_fragmented_baseline_mp4(self):
-        command = self.streams.h264_command("480p15")
-        self.assertIn("libx264", command)
+    def test_h264_command_is_fragmented_baseline_mp4_at_1080p60(self):
+        self.streams.h264_encoder = lambda: "h264_nvenc"
+        command = self.streams.h264_command("1080p60")
+        self.assertIn("h264_nvenc", command)
         self.assertIn("baseline", command)
+        self.assertIn("4.2", command)
         self.assertIn("yuv420p", command)
+        self.assertIn("12000k", command)
         self.assertIn("mp4", command)
         self.assertIn("pipe:1", command)
         self.assertTrue(any("empty_moov" in item for item in command))
+
+    def test_h264_command_uses_software_fallback_when_nvenc_unavailable(self):
+        self.streams.h264_encoder = lambda: "libx264"
+        command = self.streams.h264_command("1080p60")
+        self.assertIn("libx264", command)
+        self.assertIn("zerolatency", command)
 
     def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
         command = self.streams.audio_command()
@@ -99,8 +108,8 @@ class LocalCastHttpTests(unittest.TestCase):
             "video": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
             "video_profiles": {
                 "480p15": {"width": 854, "height": 480, "fps": 15, "jpeg_quality": 8},
-                "720p60": {"width": 1280, "height": 720, "fps": 60, "jpeg_quality": 5},
-                "1080p60": {"width": 1920, "height": 1080, "fps": 60, "jpeg_quality": 6},
+                "720p60": {"width": 1280, "height": 720, "fps": 60, "bitrate": "6000k"},
+                "1080p60": {"width": 1920, "height": 1080, "fps": 60, "bitrate": "12000k"},
                 "720p30": {"width": 1280, "height": 720, "fps": 30, "jpeg_quality": 5},
                 "1080p30": {"width": 1920, "height": 1080, "fps": 30, "jpeg_quality": 6},
                 "720p15": {"width": 1280, "height": 720, "fps": 15, "jpeg_quality": 5},
