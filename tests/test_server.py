@@ -132,8 +132,7 @@ class LocalCastHttpTests(unittest.TestCase):
         self.connection.request("GET", "/health")
         response = self.connection.getresponse()
         self.assertEqual(response.status, 200)
-        self.assertEqual(response.read(), b"ok
-")
+        self.assertEqual(response.read(), b"ok\\n")
 
     def test_unknown_path(self):
         self.connection.request("GET", "/missing")
