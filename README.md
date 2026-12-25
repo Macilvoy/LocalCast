@@ -4,13 +4,13 @@ LocalCast streams a Windows PC desktop to a television browser over your local n
 
 ## Compatibility-first design
 
-- HTTP MJPEG video stream (no RTSP, WebRTC, Chromecast, or DLNA).
+- HTTP MJPEG video; **RTSP is not implemented and will not be used**.
 - Separate HTTP MP3 system-audio stream using FFmpeg WASAPI loopback.
-- Plain HTML `<img>` and `<audio>` elements; no JavaScript streaming framework.
-- Manual startup; LocalCast does not install an auto-start service.
-- Default video profile: 1920x1080 at 15 FPS, with a 1280x720 / 10 FPS fallback.
+- Plain HTML `<img>` and `<audio>` elements, avoiding WebRTC and browser streaming frameworks.
+- Manual startup only; no Windows service or auto-start task.
+- Selectable **1080p / 15 FPS** and **720p / 10 FPS** video profiles.
 
-> MJPEG support varies between older TV browsers. Panasonic compatibility must be tested on the actual TV. Audio/video are separate streams and are not guaranteed to remain frame-synchronized.
+> Older Panasonic browser compatibility cannot be guaranteed from source inspection alone. MJPEG and MP3 support must be tested on the actual TV. Video and audio are separate streams and are not frame-synchronized.
 
 ## Requirements
 
@@ -19,43 +19,39 @@ LocalCast streams a Windows PC desktop to a television browser over your local n
 - FFmpeg build with `gdigrab`, `wasapi`, and MP3 encoder support.
 - PC and TV connected to the same local network.
 
-Download FFmpeg from [ffmpeg.org](https://ffmpeg.org/download.html), install it, and ensure `ffmpeg.exe` is on PATH.
+Install FFmpeg from [ffmpeg.org](https://ffmpeg.org/download.html), and ensure `ffmpeg.exe` is on PATH.
 
-## Install
+## Install and start
 
-1. Extract the project.
+1. Extract the repository.
 2. Run `install.bat`.
-3. Edit `localcast/config.json` if you want to change the port or capture profile.
-
-## Start
-
-Run `start-localcast.bat` on the Windows PC. The console prints the LAN address to open on the TV, for example:
-
-`http://192.168.1.20:8765/`
+3. Run `start-localcast.bat`.
+4. The console prints the LAN URL. Open it in the TV browser.
+5. Try **720p** first if the TV struggles with 1080p.
+6. Start system audio separately.
 
 If Windows Firewall asks, allow access on **Private networks only**. Do not expose LocalCast to the public internet.
 
-On the TV, open the printed address in its web browser. Press **Start video** and **Start audio**. If 1080p is too demanding, change the profile in Settings to **720p / 10 FPS**.
+## HTTP endpoints
 
-## Endpoints
-
-- `/` — control page
-- `/video.mjpg` — multipart MJPEG stream
+- `/` — TV control page
+- `/video.mjpg?profile=1080p` — 1080p MJPEG stream
+- `/video.mjpg?profile=720p` — 720p MJPEG stream
 - `/audio.mp3` — MP3 system-audio stream
-- `/health` — basic status response
+- `/health` — basic health response
 
 ## Security and limitations
 
-LocalCast is intended for a trusted home LAN. The initial version has no authentication or TLS, and anyone who can reach its listening port may view the stream. Bind to `127.0.0.1` in the config if LAN access is not wanted.
+The default listener is `0.0.0.0:8765`, so devices on the LAN can reach it. The initial version has no authentication or TLS. Use only on a trusted private network; set host to `127.0.0.1` in `localcast/config.json` to disable LAN access.
 
-The app only streams the desktop and system audio. It does not provide remote keyboard/mouse control, recording, transcoding profiles beyond the configured presets, or automatic startup.
+Audio/video synchronization is approximate because the streams are independent. LocalCast does not provide remote keyboard/mouse control, recording, or automatic startup.
 
-## Development
+## Tests
 
-Run tests with:
+Run on Windows or another Python platform:
 
 ```powershell
 py -m unittest discover -s tests -v
 ```
 
-The tests cover HTTP routing and response headers. They do not validate FFmpeg capture or Panasonic TV playback.
+GitHub Actions runs the unit suite on Windows with Python 3.11, 3.12, and 3.13. CI validates HTTP behavior, command construction, profile selection, and JPEG frame parsing. It does not replace a real FFmpeg capture test or Panasonic TV playback test.
