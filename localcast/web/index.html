@@ -4,6 +4,32 @@ header,footer{position:fixed;left:0;right:0;display:flex;align-items:center;just
 button,select{min-height:45px;padding:0 17px;border:1px solid #ffffff25;border-radius:13px;background:#121a29ef;color:#f5f7fb;font:650 14px Segoe UI,Arial,sans-serif;cursor:pointer;box-shadow:0 5px 18px #0004}select{min-width:154px;color-scheme:dark}select option{background:#121a29;color:#f5f7fb}button.primary{border-color:#4d8cff;background:linear-gradient(135deg,#438cff,#2465dc)}button.active{border-color:#54dca2;background:#12372e}button:focus-visible{outline:3px solid #a7cbff;outline-offset:3px}#audio{position:absolute;width:1px;height:1px;opacity:.01;pointer-events:none}
 #soundPrompt{position:fixed;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90vw,430px);padding:26px;border:1px solid #ffffff25;border-radius:22px;background:#0d1422f5;box-shadow:0 25px 100px #000b;text-align:center}#soundPrompt[hidden]{display:none}#soundPrompt h2{margin:0 0 9px;font-size:23px}#soundPrompt p{margin:0 0 20px;color:#b7c4d8;line-height:1.55;font-size:14px}.subtle{color:#aab8ce;font-size:12px}body.clean header,body.clean footer,body.clean #shade{opacity:0;pointer-events:none}body.clean header{transform:translateY(-12px)}body.clean footer{transform:translateY(12px)}
 @media(max-width:650px){header,footer{padding:13px;align-items:flex-start}footer{flex-direction:column}.actions{justify-content:flex-start;width:100%}button{min-height:42px;padding:0 13px;font-size:13px}#status{max-width:48vw;font-size:11px}.logo{width:32px;height:32px}}
+
+/* Compact landscape/TV controls: keep the stream dominant on large screens. */
+@media (min-width:700px) and (orientation:landscape){
+ header,footer{gap:10px;padding:clamp(9px,1.15vw,18px)}
+ .brand{gap:8px;font-size:18px}
+ .logo{width:30px;height:30px;border-radius:10px}
+ .live{padding:5px 8px;font-size:9px}
+ #status{font-size:11px;max-width:42vw}
+ footer{align-items:center}
+ footer>.subtle{font-size:10px}
+ .actions{gap:6px;align-items:center}
+ .actions label{font-size:10px}
+ button,select{min-height:36px;padding:0 11px;border-radius:9px;font-size:12px}
+ select{min-width:126px}
+}
+@media (max-height:600px){
+ header,footer{padding:7px 12px;gap:8px}
+ .logo{width:26px;height:26px;border-radius:8px}
+ .brand{font-size:16px;gap:6px}
+ .live{padding:4px 7px;font-size:9px}
+ #status{font-size:10px}
+ button,select{min-height:32px;padding:0 9px;font-size:11px;border-radius:8px}
+ select{min-width:112px}
+ .actions{gap:5px}
+ footer>.subtle,.actions label{font-size:9px}
+}
 </style></head><body><main id="stage"><img id="screen" alt="Live desktop stream"><video id="videoScreen" autoplay muted playsinline hidden></video></main><div id="shade"></div>
 <header><div class="brand"><span class="logo">L</span>LocalCast <span class="live">LIVE</span></div><div id="status" role="status" aria-live="polite">Connecting to your PC…</div></header>
 <footer><div class="subtle">Primary: H.264 1080p60 · direct LAN recommended</div><div class="actions"><label class="subtle" for="quality">Video quality</label><select id="quality" aria-label="Video resolution and frame rate"><option value="1080p60" selected>1080p / 60 FPS · H.264</option><option value="720p60">720p / 60 FPS · H.264</option><option value="480p24">480p / 24 FPS · H.264</option><option value="480p15">480p / 15 FPS · H.264</option></select><label class="subtle" for="audioDevice">Audio output</label><select id="audioDevice" aria-label="Windows audio output"><option value="default">Loading outputs…</option></select><button id="sound" class="primary" onclick="toggleSound()">Start sound</button><button onclick="reconnect()">Reconnect</button><button onclick="toggleFullscreen()">⛶ Full screen</button></div></footer>
