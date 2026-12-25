@@ -20,7 +20,7 @@ Run `install.bat`, then `start-localcast.bat`, and open the printed LAN URL on t
 
 ## Audio troubleshooting
 
-LocalCast captures the Windows default playback/render device through native WASAPI loopback, then encodes it as MP3. Windows must be actively playing through that output. Set `audio.device` in `localcast/config.json` to the exact Windows playback-device name if needed. Audio is MP3 at 192 kbps / 48 kHz. If capture cannot start, the server returns an HTTP error and logs the cause instead of silently serving an empty stream. Some older TV browsers may not support continuous MP3 streams reliably.
+LocalCast lists the Windows playback/render devices in the TV player’s **Audio output** selector. Choose the PC speakers, HDMI output, TV audio device, or another available Windows output; changing the selection restarts audio capture using that device. The default Windows output is preselected. Capture uses native WASAPI loopback, then encodes it as MP3. Windows must be actively playing through the selected output. You can also set `audio.device` in `localcast/config.json` to a device name as the startup default. Audio is MP3 at 192 kbps / 48 kHz. If capture cannot start, the server returns an HTTP error and logs the cause instead of silently serving an empty stream. Some older TV browsers may not support continuous MP3 streams reliably.
 
 ## Video performance
 
@@ -34,7 +34,8 @@ LocalCast captures the Windows default playback/render device through native WAS
 - `/video.mjpg?profile=720p30` — 720p / 30 FPS
 - `/video.mjpg?profile=1080p30` — 1080p / 30 FPS
 - `/video.mjpg?profile=720p15` — 720p / 15 FPS
-- `/audio.mp3` — system audio
+- `/audio-devices` — available Windows playback devices (JSON)
+- `/audio.mp3?device=DEVICE_NAME` — system audio from the selected playback device
 - `/health` — health response
 
 ## Security
