@@ -43,13 +43,14 @@ The H.264 target is a product target, not a guarantee of 60 displayed frames per
 
 ## WebRTC compatibility and loopback test
 
-Open `http://PC-LAN-IP:8765/webrtc-test` on the TV to establish a real peer-to-peer WebRTC session against a generated 640×360 test pattern from the PC. The page negotiates an SDP offer/answer over the existing LocalCast HTTP server, then receives the generated video over WebRTC using direct LAN ICE candidates (no cloud relay or STUN service). It displays connection state and inbound decoded-frame statistics. This verifies real WebRTC negotiation and browser decoding; it is a transport smoke test, not the desktop capture path and not a capture-to-display latency measurement. The existing MSE desktop player remains the default until the TV passes this test and a separate desktop capture integration is implemented and measured.
+Open `http://PC-LAN-IP:8765/webrtc-test` on the TV to compare VP8 and H.264 decoding using a generated moving 640×360 test pattern. Select one codec per run; the page restricts the browser offer to that codec and reports inbound packets, decoded frames, decoder implementation, and sender-side source/encoder counters from `/webrtc/stats`. A valid pass requires the TV's decoded-frame count to increase and the moving pattern to be visible; packet reception alone is not success. The test uses direct LAN ICE candidates (no cloud relay or STUN service). It remains a codec/decoder diagnostic, not the desktop capture path or a capture-to-display latency measurement. The existing MSE desktop player remains the default until a real receiver path is validated.
 
 The test requires `aiortc` (installed with the project dependencies). The WebRTC peer service runs on a dedicated asyncio thread and closes active peers when LocalCast shuts down. WebRTC is currently video-only; system audio is not yet sent over this path.
 
 ## Endpoints
 
-- `/webrtc-test` — real WebRTC loopback test with a generated video track\n- `/webrtc/offer` — local SDP offer/answer endpoint used by the test page\n- `/` — full-screen TV player; starts with H.264 1080p60 via Media Source Extensions when supported
+- `/webrtc-test` — real WebRTC loopback test with a generated video track\n- `/webrtc/offer` — local SDP offer/answer endpoint used by the test page
+- `/webrtc/stats?peer_id=...` — sender-side source-frame and encoder counters for an active diagnostic session\n- `/` — full-screen TV player; starts with H.264 1080p60 via Media Source Extensions when supported
 - `/av.mp4?profile=1080p60&device=DEVICE_NAME` — primary combined H.264 + AAC fragmented-MP4 browser stream, 1080p / 60 FPS
 - `/video.mp4?profile=1080p60` — video-only H.264 fragmented-MP4 diagnostic stream, 1080p / 60 FPS
 - `/video.mp4?profile=720p60` — H.264 fragmented-MP4 stream, 720p / 60 FPS
