@@ -4,14 +4,13 @@ LocalCast streams your Windows desktop and system audio to a television over you
 
 ## TV experience
 
-- Full-viewport cinema-style player with a minimal overlay that fades away.
-- Starts video and attempts audio automatically when the TV page loads.
+- The intended browser playback path is **1080p / 60 FPS H.264**, delivered as fragmented MP4 through Media Source Extensions (MSE) when the TV browser supports it.
+- FFmpeg probes the local encoder at runtime and prefers NVIDIA NVENC H.264 hardware encoding; it falls back to low-latency CPU H.264 if NVENC is unavailable.
+- The browser player attempts 1080p60 first. If MSE/H.264 is unsupported, it explicitly falls back to the MJPEG compatibility path at 480p15 and reports that fallback in the player.
 - Older TV browsers may block audible autoplay. If that happens, select **Start sound** once with the TV remote.
-- Starts in **low-bandwidth mode (360p / 12 FPS)** when accessed through an HTTPS tunnel. Choose **Panasonic mode (480p / 15 FPS)** only on a direct local-network connection. MJPEG is CPU- and bandwidth-intensive; avoid high-resolution/high-frame-rate settings, especially through a tunnel.
-- An experimental H.264 fragmented-MP4 endpoint is available for compatibility testing, but it is not used by the TV player because playback was unreliable in the target browser.
-- Captures the entire Windows desktop, then scales it to the selected output resolution without cropping; aspect ratio is preserved with letterboxing where needed.
-- Reconnect restarts both streams. Fullscreen is requested automatically where supported; the player fills the browser viewport otherwise.
-- Audio and video are separate streams; precise lip-sync is not guaranteed.
+- Captures the entire Windows desktop, scales without cropping, and preserves aspect ratio with letterboxing where needed.
+- Audio remains a separate WASAPI loopback stream. Precise audio/video synchronization is not guaranteed.
+- Reconnect restarts the streams. Fullscreen is requested automatically where supported.
 
 ## Panasonic Audio Video Sharing (DLNA)
 
@@ -31,17 +30,23 @@ Run `install.bat`, then `start-localcast.bat`, and open the printed LAN URL on t
 
 LocalCast lists the Windows playback/render devices in the TV player’s **Audio output** selector. Choose the PC speakers, HDMI output, TV audio device, or another available Windows output; changing the selection restarts audio capture using that device. The default Windows output is preselected. Capture uses native WASAPI loopback, then encodes it as MP3. Windows must be actively playing through the selected output. You can also set `audio.device` in `localcast/config.json` to a device name as the startup default. Audio is MP3 at 192 kbps / 48 kHz. If capture cannot start, the server returns an HTTP error and logs the cause instead of silently serving an empty stream. Some older TV browsers may not support continuous MP3 streams reliably.
 
-## Video performance
+## Video performance and compatibility
 
-The browser player starts at 360p/12 FPS for HTTPS-tunnel use to reduce bandwidth. On the same LAN, choose Panasonic 480p/15 FPS. MJPEG sends a full JPEG image for every frame, so 480p/15 can already consume several megabits per second; 1080p/60 can exceed typical home uplink capacity by a wide margin. Cloudflare Tunnel is useful for HTTPS reachability but is not the preferred transport for continuous live video. For the lowest latency, use a direct LAN media path such as the native DLNA stream when the TV supports it. The experimental `/video.mp4` endpoint emits H.264 Baseline fragmented MP4, but direct live MP4 playback was unreliable on the target TV browser and is not selected by the player. The TX-32JSW354 manual lists H.264 for USB playback; that does not establish browser-streaming support. Actual performance depends on PC capture/encoding load, Wi-Fi quality, and browser decoder support.
+The default target is 1920×1080 at 60 FPS using H.264 at a controlled 12 Mbps video bitrate. The server probes whether FFmpeg can actually use the NVIDIA NVENC hardware encoder, then selects NVENC for low-latency encoding or falls back to libx264 if the probe fails. NVENC is preferred on systems such as a GTX 1650 because real-time 1080p60 CPU encoding can be unnecessarily expensive. Encoder availability and GPU/driver initialization are checked by a one-frame runtime probe; logs state which encoder was selected.
+
+The browser path uses fragmented MP4 over HTTP and Media Source Extensions. The TV browser must support MSE with H.264 Baseline at the selected profile/level. If it does not, LocalCast falls back to the legacy MJPEG compatibility stream at 480p15; this fallback is deliberately not presented as equivalent quality. The TV's actual browser support must be confirmed on the television itself.
+
+The DLNA live item also emits H.264/AAC MPEG-TS, defaulting to 1080p60. DLNA playback remains dependent on the TV accepting a live, indefinite HTTP resource. Cloudflare Tunnel is not the recommended video transport: use the direct private LAN address for the TV so the stream avoids an Internet relay. Keep the PC and TV on the same non-guest network and allow TCP 8765 plus UDP 1900 through Windows Firewall.
+
+The H.264 target is a product target, not a guarantee of 60 displayed frames per second: capture throughput, GPU driver/encoder support, LAN quality, TV decoder capability, and browser implementation all affect actual playback. The TX-32JSW354 manual's H.264 USB playback specification does not by itself prove live browser or DLNA support.
 
 ## Endpoints
 
 - `/` — full-screen TV player
-- `/video.mp4?profile=480p15` — experimental H.264 fragmented MP4 endpoint (not used by the player)\n- `/video.mjpg?profile=480p15` — default MJPEG stream, 480p / 15 FPS
+- `/video.mp4?profile=1080p60` — experimental H.264 fragmented MP4 endpoint (not used by the player)\n- `/video.mjpg?profile=480p15` — MJPEG compatibility fallback, 480p / 15 FPS
 - `/video.mjpg?profile=480p24` — 480p / 24 FPS
 - `/video.mjpg?profile=720p60` — 720p / 60 FPS
-- `/video.mjpg?profile=1080p60` — 1080p / 60 FPS
+- `/video.mp4?profile=1080p60` — primary H.264 fragmented-MP4 stream, 1080p / 60 FPS
 - `/video.mjpg?profile=720p30` — 720p / 30 FPS
 - `/video.mjpg?profile=1080p30` — 1080p / 30 FPS
 - `/video.mjpg?profile=720p15` — 720p / 15 FPS
