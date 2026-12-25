@@ -7,7 +7,7 @@ LocalCast streams your Windows desktop and system audio to a television over you
 - Full-viewport cinema-style player with a minimal overlay that fades away.
 - Starts video and attempts audio automatically when the TV page loads.
 - Older TV browsers may block audible autoplay. If that happens, select **Start sound** once with the TV remote.
-- Starts in **Panasonic mode (480p / 15 FPS)** using MJPEG for broad browser compatibility. MJPEG is CPU- and bandwidth-intensive on older TVs; the quality selector changes resolution and frame rate but cannot make MJPEG hardware-decoded.
+- Starts in **low-bandwidth mode (360p / 12 FPS)** when accessed through an HTTPS tunnel. Choose **Panasonic mode (480p / 15 FPS)** only on a direct local-network connection. MJPEG is CPU- and bandwidth-intensive; avoid high-resolution/high-frame-rate settings, especially through a tunnel.
 - An experimental H.264 fragmented-MP4 endpoint is available for compatibility testing, but it is not used by the TV player because playback was unreliable in the target browser.
 - Captures the entire Windows desktop, then scales it to the selected output resolution without cropping; aspect ratio is preserved with letterboxing where needed.
 - Reconnect restarts both streams. Fullscreen is requested automatically where supported; the player fills the browser viewport otherwise.
@@ -33,7 +33,7 @@ LocalCast lists the Windows playback/render devices in the TV player’s **Audio
 
 ## Video performance
 
-Panasonic mode defaults to 480p/15 FPS MJPEG. This is a compatibility fallback, not an efficient live-video transport: the TV must decode every JPEG frame in software or browser-managed code, and the stream can consume substantial Wi-Fi bandwidth. The experimental `/video.mp4` endpoint emits H.264 Baseline fragmented MP4, but direct live MP4 playback was unreliable on the target TV browser and is not selected by the player. The TX-32JSW354 manual lists H.264 for USB playback; that does not establish browser-streaming support. Actual performance depends on PC capture/encoding load, Wi-Fi quality, and browser decoder support.
+The browser player starts at 360p/12 FPS for HTTPS-tunnel use to reduce bandwidth. On the same LAN, choose Panasonic 480p/15 FPS. MJPEG sends a full JPEG image for every frame, so 480p/15 can already consume several megabits per second; 1080p/60 can exceed typical home uplink capacity by a wide margin. Cloudflare Tunnel is useful for HTTPS reachability but is not the preferred transport for continuous live video. For the lowest latency, use a direct LAN media path such as the native DLNA stream when the TV supports it. The experimental `/video.mp4` endpoint emits H.264 Baseline fragmented MP4, but direct live MP4 playback was unreliable on the target TV browser and is not selected by the player. The TX-32JSW354 manual lists H.264 for USB playback; that does not establish browser-streaming support. Actual performance depends on PC capture/encoding load, Wi-Fi quality, and browser decoder support.
 
 ## Endpoints
 
