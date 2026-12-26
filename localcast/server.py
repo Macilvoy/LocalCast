@@ -295,10 +295,12 @@ class StreamProcesses:
         errors.start()
         capture.start()
         LOG.info("Started combined H.264/AAC %s capture (PID %s, audio device %s)", container, process.pid, speaker_name)
+        stream_eof = False
         try:
             while True:
                 chunk = process.stdout.read(16 * 1024)
                 if not chunk:
+                    stream_eof = True
                     break
                 yield chunk
         finally:
@@ -311,6 +313,10 @@ class StreamProcesses:
                     process.wait(timeout=2)
             capture.join(timeout=2)
             errors.join(timeout=2)
+            if stream_eof:
+                LOG.error("Combined A/V stream ended because FFmpeg closed stdout (exit code %s)", process.returncode)
+            else:
+                LOG.info("Combined A/V client disconnected; FFmpeg stopped (exit code %s)", process.returncode)
             LOG.info("Stopped combined A/V capture")
 
     def audio_command(self) -> list[str]:
