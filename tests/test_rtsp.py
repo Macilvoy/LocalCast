@@ -42,6 +42,23 @@ class RtspOutputTests(unittest.TestCase):
         self.assertTrue(self.streams._av_session_lock.locked())
         self.streams.release_av_session()
 
+    def test_stop_releases_only_its_own_reserved_capture(self):
+        class FakeProcess:
+            returncode = None
+            def poll(self):
+                return self.returncode
+            def terminate(self):
+                self.returncode = 0
+            def wait(self, timeout=None):
+                return self.returncode
+
+        self.assertTrue(self.streams.acquire_av_session())
+        self.output._reserved = True
+        self.output._publisher = FakeProcess()
+        self.output._server = FakeProcess()
+        self.output.stop()
+        self.assertFalse(self.streams._av_session_lock.locked())
+
     def test_status_exposes_default_lan_rtsp_endpoint(self):
         status = self.output.status()
         self.assertFalse(status["running"])
