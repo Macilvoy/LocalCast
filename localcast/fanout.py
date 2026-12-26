@@ -236,15 +236,16 @@ class SharedAvStream:
             LOG.exception("Shared A/V producer failed")
             with self._condition:
                 for chunks in self._subscribers.values():
-                    self._finish_queue(chunks)
+                    while True:
+                        try:
+                            chunks.get_nowait()
+                        except queue.Empty:
+                            break
                     try:
                         chunks.put_nowait(exc)
-                    except queue.Full:
-                        pass
-                    try:
                         chunks.put_nowait(_END)
                     except queue.Full:
-                        pass
+                        self._finish_queue(chunks)
                 self._condition.notify_all()
         finally:
             close = getattr(source, "close", None)
