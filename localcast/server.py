@@ -269,7 +269,7 @@ class StreamProcesses:
             for raw_line in iter(process.stderr.readline, b""):
                 line = raw_line.decode("utf-8", errors="replace").strip()
                 if line:
-                    LOG.warning("FFmpeg DLNA encoder: %s", line)
+                    LOG.warning("FFmpeg A/V encoder: %s", line)
 
         def capture_pcm():
             try:
@@ -281,17 +281,17 @@ class StreamProcesses:
                                 process.stdin.write(samples.astype("float32", copy=False).tobytes())
             except (BrokenPipeError, OSError):
                 if process.poll() is None:
-                    LOG.exception("DLNA audio input pipe failed")
+                    LOG.exception("A/V audio input pipe failed")
             except Exception:
-                LOG.exception("DLNA WASAPI loopback capture failed")
+                LOG.exception("WASAPI loopback capture failed")
             finally:
                 try:
                     process.stdin.close()
                 except OSError:
                     pass
 
-        errors = threading.Thread(target=drain_errors, name="localcast-dlna-errors", daemon=True)
-        capture = threading.Thread(target=capture_pcm, name="localcast-dlna-audio", daemon=True)
+        errors = threading.Thread(target=drain_errors, name="localcast-av-errors", daemon=True)
+        capture = threading.Thread(target=capture_pcm, name="localcast-av-audio", daemon=True)
         errors.start()
         capture.start()
         LOG.info("Started combined H.264/AAC %s capture (PID %s, audio device %s)", container, process.pid, speaker_name)
@@ -311,7 +311,7 @@ class StreamProcesses:
                     process.wait(timeout=2)
             capture.join(timeout=2)
             errors.join(timeout=2)
-            LOG.info("Stopped DLNA capture")
+            LOG.info("Stopped combined A/V capture")
 
     def audio_command(self) -> list[str]:
         """Encode float PCM from the native WASAPI loopback capture into MP3.
