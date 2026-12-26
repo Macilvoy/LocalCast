@@ -84,7 +84,7 @@ def preferred_local_address() -> str | None:
 
 
 class StreamProcesses:
-    """Runs one FFmpeg process per connected stream client."""
+    """Manages FFmpeg capture processes and the single shared desktop/audio session."""
 
     def __init__(self, config: dict[str, Any]):
         self.config = config
