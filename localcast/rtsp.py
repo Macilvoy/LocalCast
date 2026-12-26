@@ -30,6 +30,7 @@ class RtspOutput:
         self._device: str | None = None
         self._error: str | None = None
         self._stopping = threading.Event()
+        self._reserved = False
 
     def _binary_path(self) -> str | None:
         candidate = Path(self.binary)
@@ -54,9 +55,11 @@ class RtspOutput:
 
     def status(self) -> dict[str, Any]:
         with self._lock:
-            running = self._publisher is not None and self._publisher.poll() is None
+            running = self._reserved
+            publisher_alive = self._publisher is not None and self._publisher.poll() is None
             return {
                 "running": running,
+                "publisher_alive": publisher_alive,
                 "url": self._url(self._lan_address()),
                 "local_url": self._url(),
                 "port": self.port,
@@ -80,6 +83,7 @@ class RtspOutput:
             self.streams.av_command(profile)  # Validate the requested profile before reserving capture.
             if not self.streams.acquire_av_session():
                 raise RuntimeError("Another browser or DLNA A/V stream is active. Disconnect it before starting RTSP.")
+            self._reserved = True
             try:
                 self._stopping.clear()
                 self._error = None
@@ -169,7 +173,9 @@ class RtspOutput:
             feeder.join(timeout=4)
         if server is not None:
             self._terminate(server)
-        self.streams.release_av_session()
+        if self._reserved:
+            self._reserved = False
+            self.streams.release_av_session()
 
     @staticmethod
     def _terminate(process) -> None:
