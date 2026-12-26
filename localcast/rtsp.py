@@ -42,12 +42,23 @@ class RtspOutput:
     def _url(self, address: str = "127.0.0.1") -> str:
         return f"rtsp://{address}:{self.port}/{self.path}"
 
+    def _lan_address(self) -> str:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("239.255.255.250", 1900))
+            return probe.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+        finally:
+            probe.close()
+
     def status(self) -> dict[str, Any]:
         with self._lock:
             running = self._publisher is not None and self._publisher.poll() is None
             return {
                 "running": running,
-                "url": self._url(),
+                "url": self._url(self._lan_address()),
+                "local_url": self._url(),
                 "port": self.port,
                 "path": self.path,
                 "profile": self._profile,
@@ -75,7 +86,7 @@ class RtspOutput:
                 self._server = subprocess.Popen(
                     [binary], cwd=str(Path(binary).resolve().parent),
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 self._wait_for_server()
                 url = self._url()
@@ -89,7 +100,7 @@ class RtspOutput:
                 self.streams.check_ffmpeg()
                 self._publisher = subprocess.Popen(
                     command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE, bufsize=0,
+                    stderr=subprocess.DEVNULL, bufsize=0,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 self._profile, self._device = profile, device
@@ -145,81 +156,37 @@ class RtspOutput:
                 pass
 
     def _stop_processes(self) -> None:
-        self._stopping.set()
-        publisher, self._server = self._publisher, self._server
-        self._publisher = None
+        server = self._server
+        publisher = self._publisher
         self._server = None
+        self._publisher = None
+        self._stopping.set()
         if publisher is not None:
-            try:
-                if publisher.poll() is None:
-                    publisher.terminate()
-                    try:
-                        publisher.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        publisher.kill()
-                        publisher.wait(timeout=2)
-            except OSError:
-                LOG.exception("Unable to stop RTSP FFmpeg publisher")
+            self._terminate(publisher)
         feeder = self._feeder
         self._feeder = None
         if feeder is not None and feeder is not threading.current_thread():
             feeder.join(timeout=4)
-        if self.streams:
-            self.streams.release_av_session()
-        if publisher is not None and publisher.stderr is not None:
-            try:
-                detail = publisher.stderr.read().decode("utf-8", errors="replace").strip()
-                if detail:
-                    LOG.info("RTSP publisher: %s", detail[-2000:])
-            except OSError:
-                pass
-        if self._server is not None:
-            self._server = None
-        if self._server_process_alive(self._server):
-            pass
-        if self._server_process_alive(locals().get("server")):
-            self._terminate(locals()["server"])
-
-    @staticmethod
-    def _server_process_alive(process) -> bool:
-        return process is not None and process.poll() is None
+        if server is not None:
+            self._terminate(server)
+        self.streams.release_av_session()
 
     @staticmethod
     def _terminate(process) -> None:
         try:
-            process.terminate()
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=2)
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
         except OSError:
-            LOG.exception("Unable to stop MediaMTX")
+            LOG.exception("Unable to stop RTSP child process")
 
     def stop(self) -> None:
         with self._lock:
-            server = self._server
-            self._stopping.set()
-            publisher = self._publisher
-            self._publisher = None
-            self._server = None
-            if publisher is not None:
-                try:
-                    if publisher.poll() is None:
-                        publisher.terminate()
-                        try:
-                            publisher.wait(timeout=3)
-                        except subprocess.TimeoutExpired:
-                            publisher.kill()
-                            publisher.wait(timeout=2)
-                except OSError:
-                    LOG.exception("Unable to stop RTSP FFmpeg publisher")
-            feeder = self._feeder
-            self._feeder = None
-            if feeder is not None and feeder is not threading.current_thread():
-                feeder.join(timeout=4)
-            if server is not None:
-                self._terminate(server)
-            self.streams.release_av_session()
+            self._stop_processes()
             self._profile = None
             self._device = None
             LOG.info("RTSP output stopped")
