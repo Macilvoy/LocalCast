@@ -13,6 +13,14 @@ LocalCast streams your Windows desktop and system audio to a television over you
 - A tap on the video unmutes the AAC track already carried in the combined stream; there is no separate audio stream or output selector.
 - Reconnect restarts the streams. Fullscreen is requested automatically where supported.
 
+## Multiple browser viewers
+
+The browser `/av.mp4` endpoint shares one live desktop/audio capture between connected viewers. A PC browser and a phone (or another browser on the LAN) can watch the same H.264/AAC stream concurrently without launching competing FFmpeg encoders. The first viewer starts capture; additional viewers join the active profile and audio device. A request for a different profile or audio device receives HTTP 409 until the current viewers disconnect.
+
+The server caches the fragmented-MP4 initialization segment and delivers it before complete media fragments to late joiners. Each viewer has an independent bounded queue. A client that cannot consume the live stream quickly enough is disconnected without back-pressuring the shared encoder or slowing other viewers. When the final viewer disconnects, the shared capture is stopped. The default 1080p60 profile, 12 Mbps target bitrate, H.264/AAC codecs, and single synchronized A/V timeline are unchanged.
+
+This fan-out applies to browser playback through `/av.mp4`. The experimental DLNA MPEG-TS route remains a separate capture path and should not be started concurrently with browser playback.
+
 ## Panasonic Audio Video Sharing (DLNA)
 
 LocalCast also advertises itself as a UPnP/DLNA media server on the local network. On the TV, enable **Settings → System → More → Audio Video Sharing**, then open **Sources → Audio Video Sharing**. Select **LocalCast Desktop Stream**, then open **Live Desktop + Audio**. This route uses one H.264 Baseline + AAC MPEG-TS stream.

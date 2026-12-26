@@ -91,21 +91,42 @@ class StreamProcesses:
         self.ffmpeg = str(config.get("ffmpeg", "ffmpeg"))
         self._h264_encoder_cache: str | None = None
         self._av_session_lock = threading.Lock()
+        self._capture_guard = threading.Lock()
         self._process_lock = threading.Lock()
         self._active_processes: dict[int, subprocess.Popen] = {}
+        from .fanout import SharedAvStream
+        self._av_fanout = SharedAvStream(
+            lambda profile, device: self.av_stream(profile, device, container="mp4")
+        )
+
+    def subscribe_av_stream(self, profile: str, device_name: str | None = None):
+        """Subscribe a browser to the single shared H.264/AAC fragmented-MP4 capture."""
+        from .fanout import StreamBusyError
+        with self._capture_guard:
+            if self._av_session_lock.locked():
+                raise StreamBusyError("The DLNA A/V capture is active. Disconnect it before starting browser playback.")
+            effective_device = device_name if device_name is not None else self.config["audio"].get("device", "default")
+            return self._av_fanout.subscribe(profile, effective_device)
+
+    def stop_av_fanout(self) -> None:
+        self._av_fanout.stop()
 
     def acquire_av_session(self, timeout: float = 0.0) -> bool:
-        """Allow one desktop+audio capture, optionally waiting for a handoff."""
-        if timeout <= 0:
-            return self._av_session_lock.acquire(blocking=False)
-        return self._av_session_lock.acquire(timeout=timeout)
+        """Reserve the separate DLNA capture only when browser fan-out is inactive."""
+        with self._capture_guard:
+            if self._av_fanout.is_active:
+                return False
+            if timeout <= 0:
+                return self._av_session_lock.acquire(blocking=False)
+            return self._av_session_lock.acquire(timeout=timeout)
 
     def release_av_session(self) -> None:
         if self._av_session_lock.locked():
             self._av_session_lock.release()
 
     def stop_all(self) -> None:
-        """Terminate any FFmpeg children still registered during server shutdown."""
+        """Terminate shared streaming and any FFmpeg children on server shutdown."""
+        self.stop_av_fanout()
         with self._process_lock:
             processes = list(self._active_processes.values())
         for process in processes:
@@ -767,15 +788,14 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             profile = query.get("profile", ["1080p60"])[0]
             device = query.get("device", [None])[0]
-            if not self.streams.acquire_av_session(timeout=8.0):
-                self._send_text(503, "Another desktop/audio stream is still active. Retry after the current viewer disconnects.\n")
-                return
             try:
                 self.streams.av_mp4_command(profile)
                 self.streams.check_ffmpeg()
+                subscription = self.streams.subscribe_av_stream(profile, device)
             except (KeyError, ValueError, RuntimeError) as exc:
-                self.streams.release_av_session()
-                self._send_text(400, str(exc))
+                from .fanout import StreamBusyError, StreamNotReadyError
+                status = 409 if isinstance(exc, StreamBusyError) else 503 if isinstance(exc, StreamNotReadyError) else 400
+                self._send_text(status, str(exc) + "\n")
                 return
             self.send_response(200)
             self.send_header("Content-Type", "video/mp4")
@@ -787,7 +807,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             bytes_sent = 0
             end_reason = "ffmpeg_eof"
             try:
-                for payload in self.streams.av_stream(profile, device, container="mp4"):
+                for payload in subscription:
                     self.wfile.write(payload)
                     self.wfile.flush()
                     bytes_sent += len(payload)
@@ -801,7 +821,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
                     "Combined A/V HTTP session ended (client=%s, reason=%s, bytes=%d, duration=%.2fs)",
                     self.client_address[0], end_reason, bytes_sent, time.monotonic() - stream_started,
                 )
-                self.streams.release_av_session()
+                subscription.close()
                 self.close_connection = True
             return
 

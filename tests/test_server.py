@@ -55,6 +55,14 @@ class StreamCommandTests(unittest.TestCase):
         self.assertEqual(result, [True])
         self.streams.release_av_session()
 
+    def test_browser_and_dlna_captures_are_mutually_exclusive(self):
+        from localcast.fanout import StreamBusyError
+
+        self.assertTrue(self.streams.acquire_av_session())
+        with self.assertRaises(StreamBusyError):
+            self.streams.subscribe_av_stream("1080p60")
+        self.streams.release_av_session()
+
     def test_stop_all_terminates_registered_ffmpeg_processes(self):
         class FakeProcess:
             pid = 12345
