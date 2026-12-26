@@ -31,11 +31,11 @@ LocalCast can publish the same desktop + system-audio capture as an RTSP stream.
 4. On the laptop, open VLC → **Media → Open Network Stream**, paste the address (normally `rtsp://PC-LAN-IP:8554/live`), and play.
 5. Connect the laptop to the TV using HDMI and select that HDMI input on the TV.
 
-RTSP uses the existing H.264 video + AAC system-audio capture. LocalCast remuxes the captured MPEG-TS to RTSP without re-encoding, preserving the selected resolution and frame rate. The default is 1080p60, with the same NVENC-first H.264 encoder selection as the browser stream. The RTSP publisher uses TCP transport for reliability on a home LAN; VLC's network caching can be adjusted on the laptop if you need to trade resilience for lower delay.
+RTSP uses the existing H.264 video + AAC system-audio capture. LocalCast remuxes the captured MPEG-TS to RTSP without re-encoding, preserving the selected resolution and frame rate. The default is 1080p60, with the same NVENC-first H.264 encoder selection as the browser stream. The publisher sends to MediaMTX over TCP. The server accepts UDP media (lower overhead on a clean LAN) and TCP interleaved media as a fallback. In VLC, start with **Tools → Preferences → Input/Codecs → Network caching (ms) = 150**; increase it if playback stutters, or force RTSP-over-TCP in VLC if UDP is unreliable.
 
 RTSP, browser A/V, and DLNA A/V capture are mutually exclusive because each uses the desktop and WASAPI loopback devices. Stop the active output before starting another. Press **Stop RTSP** in the dashboard when finished. LocalCast also stops MediaMTX and FFmpeg when it exits.
 
-MediaMTX is a separate RTSP server executable. The installer places it under `tools/mediamtx`; no Python package is required. Allow LocalCast/MediaMTX through Windows Firewall on your **Private** network for TCP 8554 (RTSP control and interleaved media). Keep the PC and laptop on the same trusted LAN. The dashboard is still served on TCP 8765. RTSP has no authentication configured, so use it only on a trusted private LAN.
+MediaMTX is a separate RTSP server executable. The installer places it under `tools/mediamtx`; no Python package is required. Allow LocalCast/MediaMTX through Windows Firewall on your **Private** network for TCP 8554 and UDP 8000–8001 (RTP/RTCP media). TCP 8554 also carries interleaved media when VLC uses TCP. Keep the PC and laptop on the same trusted LAN. The dashboard is still served on TCP 8765. RTSP has no authentication configured, so use it only on a trusted private LAN.
 
 ## Panasonic Audio Video Sharing (DLNA)
 
