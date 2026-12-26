@@ -74,6 +74,10 @@ class RtspOutput:
                 if self._profile == profile and self._device == device:
                     return self.status()
                 raise RuntimeError("RTSP is already running with a different profile or audio device. Stop it before changing settings.")
+            if self._reserved:
+                self._stop_processes()
+                self._profile = None
+                self._device = None
             binary = self._binary_path()
             if not binary:
                 raise RuntimeError(
@@ -117,7 +121,6 @@ class RtspOutput:
                 return self.status()
             except Exception:
                 self._stop_processes()
-                self.streams.release_av_session()
                 raise
 
     def _wait_for_server(self) -> None:
