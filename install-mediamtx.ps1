@@ -15,7 +15,11 @@ Expand-Archive -Path $zip -DestinationPath $temp -Force
 $exe = Get-ChildItem -Path $temp -Filter "mediamtx.exe" -Recurse | Select-Object -First 1
 if (-not $exe) { throw "The downloaded archive did not contain mediamtx.exe." }
 Copy-Item $exe.FullName (Join-Path $targetDir "mediamtx.exe") -Force
-$version = & (Join-Path $targetDir "mediamtx.exe") --version
+$exePath = Join-Path $targetDir "mediamtx.exe"
+$configPath = Join-Path $targetDir "mediamtx.yml"
+& $exePath "--validate-conf=$configPath"
+if ($LASTEXITCODE -ne 0) { throw "MediaMTX configuration validation failed." }
+$version = & $exePath --version
 if ($LASTEXITCODE -ne 0) { throw "MediaMTX executable validation failed." }
 Write-Host $version
 Remove-Item $zip -Force
