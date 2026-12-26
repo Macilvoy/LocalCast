@@ -25,7 +25,7 @@ This fan-out applies to browser playback through `/av.mp4`. The experimental DLN
 
 LocalCast can publish the same desktop + system-audio capture as an RTSP stream. Use this when the TV is connected to a laptop over HDMI: LocalCast PC → LAN RTSP → laptop/VLC → HDMI → TV. The TV does not need RTSP support.
 
-1. Run `powershell -ExecutionPolicy Bypass -File .\\install-mediamtx.ps1` once from the LocalCast folder. It downloads the latest Windows x64 MediaMTX release into `tools/mediamtx`.
+1. Run `powershell -ExecutionPolicy Bypass -File \.\install-mediamtx.ps1` once from the LocalCast folder. It downloads the latest Windows x64 MediaMTX release into `tools/mediamtx`.
 2. Start LocalCast and open its dashboard on the PC.
 3. Press **Start RTSP**. The dashboard displays the LAN RTSP address; use **Copy URL** if needed.
 4. On the laptop, open VLC → **Media → Open Network Stream**, paste the address (normally `rtsp://PC-LAN-IP:8554/live`), and play.
