@@ -30,7 +30,7 @@ button,select{min-height:45px;padding:0 17px;border:1px solid #ffffff25;border-r
  .actions{gap:5px}
  footer>.subtle,.actions label{font-size:9px}
 }
-</style></head><body><main id="stage"><img id="screen" alt="Live desktop stream"><video id="videoScreen" autoplay muted playsinline hidden></video></main><div id="shade"></div>
+</style></head><body><main id="stage"><img id="screen" alt=""><video id="videoScreen" autoplay muted playsinline hidden></video></main><div id="shade"></div>
 <header><div class="brand"><span class="logo">L</span>LocalCast <span class="live">LIVE</span></div><div id="status" role="status" aria-live="polite">Connecting to your PC…</div></header>
 <footer><div class="subtle">Primary: H.264 1080p60 · direct LAN recommended</div><div class="actions"><label class="subtle" for="quality">Video quality</label><select id="quality" aria-label="Video resolution and frame rate"><option value="1080p60" selected>1080p / 60 FPS · H.264</option><option value="720p60">720p / 60 FPS · H.264</option><option value="480p24">480p / 24 FPS · H.264</option><option value="480p15">480p / 15 FPS · H.264</option></select><button id="sound" class="primary" onclick="toggleSound()">Start sound</button><button onclick="reconnect()">Reconnect</button><button onclick="toggleFullscreen()">⛶ Full screen</button></div></footer>
 <section id="soundPrompt" hidden><h2>Start your sound</h2><p>Your TV browser needs a remote-control click before it will play audio. Video is already running.</p><button class="primary" onclick="startSoundFromGesture()">Start sound</button></section>
