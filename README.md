@@ -21,6 +21,22 @@ The server caches the fragmented-MP4 initialization segment and delivers it befo
 
 This fan-out applies to browser playback through `/av.mp4`. The experimental DLNA MPEG-TS route remains a separate capture path and should not be started concurrently with browser playback.
 
+## RTSP output for a laptop connected to the TV
+
+LocalCast can publish the same desktop + system-audio capture as an RTSP stream. Use this when the TV is connected to a laptop over HDMI: LocalCast PC → LAN RTSP → laptop/VLC → HDMI → TV. The TV does not need RTSP support.
+
+1. Run `install-mediamtx.ps1` once from the LocalCast folder in PowerShell. It downloads the latest Windows x64 MediaMTX release into `tools/mediamtx`.
+2. Start LocalCast and open its dashboard on the PC.
+3. Press **Start RTSP**. The dashboard displays the LAN RTSP address; use **Copy URL** if needed.
+4. On the laptop, open VLC → **Media → Open Network Stream**, paste the address (normally `rtsp://PC-LAN-IP:8554/live`), and play.
+5. Connect the laptop to the TV using HDMI and select that HDMI input on the TV.
+
+RTSP uses the existing H.264 video + AAC system-audio capture. LocalCast remuxes the captured MPEG-TS to RTSP without re-encoding, preserving the selected resolution and frame rate. The default is 1080p60, with the same NVENC-first H.264 encoder selection as the browser stream. The RTSP publisher uses TCP transport for reliability on a home LAN; VLC's network caching can be adjusted on the laptop if you need to trade resilience for lower delay.
+
+RTSP, browser A/V, and DLNA A/V capture are mutually exclusive because each uses the desktop and WASAPI loopback devices. Stop the active output before starting another. Press **Stop RTSP** in the dashboard when finished. LocalCast also stops MediaMTX and FFmpeg when it exits.
+
+MediaMTX is a separate RTSP server executable. The installer places it under `tools/mediamtx`; no Python package is required. Allow LocalCast/MediaMTX through Windows Firewall on your **Private** network for TCP 8554 (RTSP control and interleaved media). Keep the PC and laptop on the same trusted LAN. The dashboard is still served on TCP 8765.
+
 ## Panasonic Audio Video Sharing (DLNA)
 
 LocalCast also advertises itself as a UPnP/DLNA media server on the local network. On the TV, enable **Settings → System → More → Audio Video Sharing**, then open **Sources → Audio Video Sharing**. Select **LocalCast Desktop Stream**, then open **Live Desktop + Audio**. This route uses one H.264 Baseline + AAC MPEG-TS stream.
