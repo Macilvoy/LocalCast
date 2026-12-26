@@ -94,9 +94,11 @@ class StreamProcesses:
         self._process_lock = threading.Lock()
         self._active_processes: dict[int, subprocess.Popen] = {}
 
-    def acquire_av_session(self) -> bool:
-        """Allow only one desktop+audio capture at a time."""
-        return self._av_session_lock.acquire(blocking=False)
+    def acquire_av_session(self, timeout: float = 0.0) -> bool:
+        """Allow one desktop+audio capture, optionally waiting for a handoff."""
+        if timeout <= 0:
+            return self._av_session_lock.acquire(blocking=False)
+        return self._av_session_lock.acquire(timeout=timeout)
 
     def release_av_session(self) -> None:
         if self._av_session_lock.locked():
@@ -652,7 +654,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             profile = query.get("profile", ["1080p60"])[0]
             device = query.get("device", [None])[0]
-            if not self.streams.acquire_av_session():
+            if not self.streams.acquire_av_session(timeout=3.0):
                 self._send_text(503, "Another desktop/audio stream is already active. Close the other viewer and retry.\n")
                 return
             try:
