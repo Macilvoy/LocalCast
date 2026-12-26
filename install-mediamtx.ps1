@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $targetDir = Join-Path $repoRoot "tools\mediamtx"
 New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
@@ -14,6 +15,9 @@ Expand-Archive -Path $zip -DestinationPath $temp -Force
 $exe = Get-ChildItem -Path $temp -Filter "mediamtx.exe" -Recurse | Select-Object -First 1
 if (-not $exe) { throw "The downloaded archive did not contain mediamtx.exe." }
 Copy-Item $exe.FullName (Join-Path $targetDir "mediamtx.exe") -Force
+$version = & (Join-Path $targetDir "mediamtx.exe") --version
+if ($LASTEXITCODE -ne 0) { throw "MediaMTX executable validation failed." }
+Write-Host $version
 Remove-Item $zip -Force
 Remove-Item $temp -Recurse -Force
 Write-Host "MediaMTX installed to $targetDir"
