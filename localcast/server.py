@@ -262,7 +262,7 @@ class StreamProcesses:
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
             "-g", str(fps * 2), "-keyint_min", str(fps * 2),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
-            "-max_interleave_delta", "0", "-avoid_negative_ts", "make_zero",
+            "-max_interleave_delta", "100000", "-avoid_negative_ts", "make_zero",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
             "-frag_duration", "500000", "-flush_packets", "1",
             "-f", "mp4", "pipe:1",
@@ -713,8 +713,8 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             profile = query.get("profile", ["1080p60"])[0]
             device = query.get("device", [None])[0]
-            if not self.streams.acquire_av_session():
-                self._send_text(503, "Another desktop/audio stream is already active. Close the other viewer and retry.\n")
+            if not self.streams.acquire_av_session(timeout=8.0):
+                self._send_text(503, "Another desktop/audio stream is still active. Retry after the current viewer disconnects.\n")
                 return
             try:
                 self.streams.av_mp4_command(profile)
