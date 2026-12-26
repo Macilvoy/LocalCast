@@ -52,7 +52,7 @@ class SharedAvStream:
     never starts in the middle of a fragment.
     """
 
-    def __init__(self, source_factory: Callable[[], Iterator[bytes]], queue_size: int = 16):
+    def __init__(self, source_factory: Callable[[str, str], Iterator[bytes]], queue_size: int = 16):
         self._source_factory = source_factory
         self._queue_size = queue_size
         self._condition = threading.Condition()
@@ -249,8 +249,15 @@ class SharedAvStream:
                 except Exception:
                     LOG.debug("Error closing shared A/V source", exc_info=True)
             with self._condition:
-                for chunks in self._subscribers.values():
+                pending_queues = list(self._subscribers.values())
+            # Preserve already-produced media at normal EOF; append the end
+            # marker behind queued fragments so clients can drain them.
+            for chunks in pending_queues:
+                try:
+                    chunks.put(_END, timeout=1.0)
+                except queue.Full:
                     self._finish_queue(chunks)
+            with self._condition:
                 self._subscribers.clear()
                 self._thread = None
                 self._profile = None
