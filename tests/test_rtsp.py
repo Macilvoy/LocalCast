@@ -31,6 +31,12 @@ class RtspOutputTests(unittest.TestCase):
         self.assertIn("rtsp://127.0.0.1:8554/live", command)
         self.assertIn("-muxdelay", command)
 
+    def test_rtsp_capture_uses_one_second_gop(self):
+        self.streams.h264_encoder = lambda: "libx264"
+        command = self.streams.av_command("1080p60", gop_seconds=1)
+        self.assertEqual(command[command.index("-g") + 1], "60")
+        self.assertEqual(command[command.index("-keyint_min") + 1], "60")
+
     def test_missing_mediamtx_reports_install_command_without_reserving_capture(self):
         with self.assertRaisesRegex(RuntimeError, "install-mediamtx.ps1"):
             self.output.start("1080p60")
