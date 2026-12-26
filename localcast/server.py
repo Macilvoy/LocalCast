@@ -220,7 +220,7 @@ class StreamProcesses:
         sample_rate = int(self.config["audio"]["sample_rate"])
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
-            "-thread_queue_size", "512", "-f", "gdigrab", "-draw_mouse", "1",
+            "-thread_queue_size", "2", "-f", "gdigrab", "-draw_mouse", "1",
             "-framerate", str(fps), "-i", "desktop",
             "-thread_queue_size", "512", "-f", "f32le", "-ar", str(sample_rate),
             "-ac", "2", "-i", "pipe:0",
