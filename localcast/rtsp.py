@@ -128,6 +128,7 @@ class RtspOutput:
         return [
             ffmpeg, "-hide_banner", "-loglevel", "warning",
             "-fflags", "nobuffer", "-flags", "low_delay",
+            "-probesize", "32768", "-analyzeduration", "100000",
             "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0",
             "-c", "copy", "-muxdelay", "0", "-f", "rtsp",
             "-rtsp_transport", "tcp", url,
