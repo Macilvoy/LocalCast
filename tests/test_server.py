@@ -34,6 +34,27 @@ class StreamCommandTests(unittest.TestCase):
         self.assertTrue(self.streams.acquire_av_session())
         self.streams.release_av_session()
 
+    def test_combined_av_session_waits_for_previous_viewer_to_disconnect(self):
+        import threading
+        import time
+
+        self.assertTrue(self.streams.acquire_av_session())
+        acquired = threading.Event()
+        result = []
+
+        def acquire_after_release():
+            result.append(self.streams.acquire_av_session(timeout=1.0))
+            acquired.set()
+
+        waiter = threading.Thread(target=acquire_after_release)
+        waiter.start()
+        time.sleep(0.05)
+        self.streams.release_av_session()
+        self.assertTrue(acquired.wait(timeout=1.5))
+        waiter.join(timeout=1.0)
+        self.assertEqual(result, [True])
+        self.streams.release_av_session()
+
     def test_stop_all_terminates_registered_ffmpeg_processes(self):
         class FakeProcess:
             pid = 12345
