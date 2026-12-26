@@ -235,7 +235,7 @@ class StreamProcesses:
         ]
 
 
-    def av_command(self, profile: str = "1080p60") -> list[str]:
+    def av_command(self, profile: str = "1080p60", gop_seconds: int = 2) -> list[str]:
         """Encode desktop video and WASAPI loopback audio into one MPEG-TS stream."""
         profiles = self.config.get("video_profiles", {})
         if profile not in profiles:
@@ -255,7 +255,7 @@ class StreamProcesses:
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
-            "-g", str(fps * 2), "-keyint_min", str(fps * 2),
+            "-g", str(fps * max(1, int(gop_seconds))), "-keyint_min", str(fps * max(1, int(gop_seconds))),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
             "-mpegts_flags", "+resend_headers", "-muxdelay", "0", "-muxpreload", "0",
             "-flush_packets", "1", "-f", "mpegts", "pipe:1",
@@ -289,7 +289,7 @@ class StreamProcesses:
             "-f", "mp4", "pipe:1",
         ]
 
-    def av_stream(self, profile: str = "1080p60", device_name: str | None = None, container: str = "mpegts"):
+    def av_stream(self, profile: str = "1080p60", device_name: str | None = None, container: str = "mpegts", gop_seconds: int = 2):
         """Capture desktop plus WASAPI loopback and mux H.264/AAC into MPEG-TS or fragmented MP4."""
         import soundcard as sc
         sample_rate = int(self.config["audio"]["sample_rate"])
@@ -311,7 +311,7 @@ class StreamProcesses:
         self.check_ffmpeg()
         if container not in ("mpegts", "mp4"):
             raise ValueError(f"Unsupported A/V container: {container}")
-        command = self.av_mp4_command(profile) if container == "mp4" else self.av_command(profile)
+        command = self.av_mp4_command(profile) if container == "mp4" else self.av_command(profile, gop_seconds=gop_seconds)
         process = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, bufsize=0,
