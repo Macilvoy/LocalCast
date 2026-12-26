@@ -107,15 +107,16 @@ class StreamProcesses:
         with self._process_lock:
             processes = list(self._active_processes.values())
         for process in processes:
-            if process.poll() is None:
-                try:
-                    process.terminate()
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=2)
-                except OSError:
-                    LOG.exception("Unable to stop FFmpeg process %s", process.pid)
+            try:
+                if process.poll() is None:
+                    try:
+                        process.terminate()
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=2)
+            except OSError:
+                LOG.exception("Unable to stop FFmpeg process %s", process.pid)
             finally:
                 with self._process_lock:
                     self._active_processes.pop(process.pid, None)
