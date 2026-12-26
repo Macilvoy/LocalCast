@@ -130,7 +130,7 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("pipe:1", command)
         self.assertTrue(any("empty_moov" in item for item in command))
         self.assertNotIn("mpegts", command)
-        self.assertEqual(command[command.index("-max_interleave_delta") + 1], "0")
+        self.assertEqual(command[command.index("-max_interleave_delta") + 1], "100000")
 
     def test_combined_av_mp4_uses_shallow_video_and_buffered_audio_queues(self):
         self.streams.h264_encoder = lambda: "h264_nvenc"
