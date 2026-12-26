@@ -711,6 +711,10 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self._send_text(200, "ok\n")
             return
 
+        if path == "/rtsp/status":
+            self._send_text(200, json.dumps(self.server.rtsp.status()), "application/json; charset=utf-8")
+            return
+
 
         if path == "/dlna/device.xml":
             self._send_text(200, self.server.dlna.device_xml(), "text/xml; charset=utf-8")
@@ -875,6 +879,23 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             "/dlna/control/content-directory": "content-directory",
             "/dlna/control/connection-manager": "connection-manager",
         }
+        if parsed.path in ("/rtsp/start", "/rtsp/stop"):
+            if parsed.path == "/rtsp/stop":
+                self.server.rtsp.stop()
+                self._send_text(200, json.dumps(self.server.rtsp.status()), "application/json; charset=utf-8")
+                return
+            from urllib.parse import parse_qs
+            query = parse_qs(parsed.query)
+            profile = query.get("profile", ["1080p60"])[0]
+            device = query.get("device", [None])[0]
+            try:
+                result = self.server.rtsp.start(profile, device)
+                self._send_text(200, json.dumps(result), "application/json; charset=utf-8")
+            except (KeyError, ValueError, RuntimeError, OSError) as exc:
+                LOG.warning("Unable to start RTSP output: %s", exc)
+                self._send_text(503, json.dumps({"error": str(exc)}), "application/json; charset=utf-8")
+            return
+
         service = services.get(parsed.path)
         if service is None:
             self._send_text(404, "Not found")
@@ -965,6 +986,8 @@ class LocalCastServer(ThreadingHTTPServer):
     def __init__(self, address, handler, config):
         super().__init__(address, handler)
         self.streams = StreamProcesses(config)
+        from .rtsp import RtspOutput
+        self.rtsp = RtspOutput(config, self.streams)
         from .dlna import DlnaMediaServer
         dlna_host = preferred_local_address() or "127.0.0.1"
         self.dlna = DlnaMediaServer(dlna_host, self.server_port)
@@ -995,6 +1018,7 @@ def main() -> int:
     except KeyboardInterrupt:
         LOG.info("Stopping LocalCast...")
     finally:
+        server.rtsp.stop()
         server.dlna.stop()
         server.streams.stop_all()
         server.server_close()
