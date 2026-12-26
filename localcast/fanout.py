@@ -79,9 +79,7 @@ class SharedAvStream:
                     size = int.from_bytes(pending[8:16], "big")
                     header_size = 16
                 elif size == 0:
-                    # Streaming MP4 boxes should be explicitly sized. Treat a
-                    # size-zero box as extending to EOF, which is safe at EOF.
-                    continue
+                    raise ValueError("Unexpected size-zero ISO-BMFF box in live stream")
                 if size < header_size:
                     raise ValueError("Invalid ISO-BMFF box size")
                 if len(pending) < size:
@@ -187,7 +185,7 @@ class SharedAvStream:
         fragment_parts: list[bytes] = []
         source = None
         try:
-            source = self._source_factory()
+            source = self._source_factory(self._profile, self._device)
             for box in self._boxes(source):
                 if self._stop.is_set():
                     break
