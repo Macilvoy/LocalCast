@@ -99,12 +99,7 @@ class RtspOutput:
                 self._wait_for_server()
                 url = self._url()
                 ffmpeg = self.streams.ffmpeg
-                command = [
-                    ffmpeg, "-hide_banner", "-loglevel", "warning",
-                    "-fflags", "nobuffer", "-flags", "low_delay",
-                    "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0",
-                    "-c", "copy", "-f", "rtsp", "-rtsp_transport", "tcp", url,
-                ]
+                command = self.publisher_command(ffmpeg, url)
                 self.streams.check_ffmpeg()
                 self._publisher = subprocess.Popen(
                     command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
@@ -122,6 +117,17 @@ class RtspOutput:
             except Exception:
                 self._stop_processes()
                 raise
+
+    @staticmethod
+    def publisher_command(ffmpeg: str, url: str) -> list[str]:
+        """Remux the existing MPEG-TS A/V capture into an RTSP/TCP publisher."""
+        return [
+            ffmpeg, "-hide_banner", "-loglevel", "warning",
+            "-fflags", "nobuffer", "-flags", "low_delay",
+            "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0",
+            "-c", "copy", "-muxdelay", "0", "-f", "rtsp",
+            "-rtsp_transport", "tcp", url,
+        ]
 
     def _wait_for_server(self) -> None:
         deadline = time.monotonic() + 8
