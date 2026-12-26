@@ -1,4 +1,5 @@
 import threading
+import time
 import unittest
 
 from localcast.fanout import SharedAvStream, StreamBusyError
@@ -79,6 +80,7 @@ class SharedAvStreamTests(unittest.TestCase):
             source_ready.set()
             release_source.wait(2)
             for index in range(8):
+                time.sleep(0.01)
                 yield box(b"moof", str(index).encode())
                 yield box(b"mdat", b"media")
 
