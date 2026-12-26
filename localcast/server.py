@@ -91,6 +91,7 @@ class StreamProcesses:
         self.ffmpeg = str(config.get("ffmpeg", "ffmpeg"))
         self._h264_encoder_cache: str | None = None
         self._av_session_lock = threading.Lock()
+        self._capture_guard = threading.Lock()
         self._process_lock = threading.Lock()
         self._active_processes: dict[int, subprocess.Popen] = {}
         from .fanout import SharedAvStream
@@ -100,16 +101,23 @@ class StreamProcesses:
 
     def subscribe_av_stream(self, profile: str, device_name: str | None = None):
         """Subscribe a browser to the single shared H.264/AAC fragmented-MP4 capture."""
-        return self._av_fanout.subscribe(profile, device_name)
+        from .fanout import StreamBusyError
+        with self._capture_guard:
+            if self._av_session_lock.locked():
+                raise StreamBusyError("The DLNA A/V capture is active. Disconnect it before starting browser playback.")
+            return self._av_fanout.subscribe(profile, device_name)
 
     def stop_av_fanout(self) -> None:
         self._av_fanout.stop()
 
     def acquire_av_session(self, timeout: float = 0.0) -> bool:
-        """Allow one desktop+audio capture, optionally waiting for a handoff."""
-        if timeout <= 0:
-            return self._av_session_lock.acquire(blocking=False)
-        return self._av_session_lock.acquire(timeout=timeout)
+        """Reserve the separate DLNA capture only when browser fan-out is inactive."""
+        with self._capture_guard:
+            if self._av_fanout.is_active:
+                return False
+            if timeout <= 0:
+                return self._av_session_lock.acquire(blocking=False)
+            return self._av_session_lock.acquire(timeout=timeout)
 
     def release_av_session(self) -> None:
         if self._av_session_lock.locked():
