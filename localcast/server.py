@@ -305,19 +305,69 @@ class StreamProcesses:
                 if line:
                     LOG.warning("FFmpeg A/V encoder: %s", line)
 
+        # Keep WASAPI reads independent from FFmpeg pipe writes. A blocked pipe
+        # must not prevent the loopback client from draining its real-time buffer.
+        import queue
+        audio_queue: queue.Queue[Any] = queue.Queue(maxsize=8)
+        capture_finished = threading.Event()
+        stop_capture = threading.Event()
+        dropped_audio_frames = 0
+
         def capture_pcm():
+            nonlocal dropped_audio_frames
             try:
                 with _com_apartment():
-                    with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=4096) as recorder:
-                        while process.poll() is None:
+                    # SoundCard recommends a larger OS buffer than each record()
+                    # request; read 4096-frame chunks from a 16384-frame buffer.
+                    with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=16384) as recorder:
+                        while process.poll() is None and not stop_capture.is_set():
                             samples = recorder.record(numframes=4096)
-                            if samples is not None and len(samples):
-                                process.stdin.write(samples.astype("float32", copy=False).tobytes())
+                            if samples is None or not len(samples):
+                                continue
+                            try:
+                                audio_queue.put_nowait(samples)
+                            except queue.Full:
+                                # Preserve live sync instead of building an
+                                # ever-growing audio delay behind a slow pipe.
+                                try:
+                                    stale = audio_queue.get_nowait()
+                                    dropped_audio_frames += len(stale)
+                                except queue.Empty:
+                                    pass
+                                try:
+                                    audio_queue.put_nowait(samples)
+                                except queue.Full:
+                                    dropped_audio_frames += len(samples)
+            except Exception:
+                if process.poll() is None and not stop_capture.is_set():
+                    LOG.exception("WASAPI loopback capture failed")
+            finally:
+                capture_finished.set()
+                if dropped_audio_frames:
+                    LOG.warning(
+                        "Dropped %d stale loopback audio frames to preserve live sync",
+                        dropped_audio_frames,
+                    )
+
+        def write_pcm():
+            try:
+                while not capture_finished.is_set() or not audio_queue.empty():
+                    if process.poll() is not None:
+                        break
+                    try:
+                        samples = audio_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
+                    payload = memoryview(samples.astype("float32", copy=False).tobytes())
+                    while payload:
+                        written = process.stdin.write(payload)
+                        if written is None or written <= 0:
+                            raise BrokenPipeError("FFmpeg audio pipe accepted no data")
+                        payload = payload[written:]
             except (BrokenPipeError, OSError):
                 if process.poll() is None:
                     LOG.exception("A/V audio input pipe failed")
-            except Exception:
-                LOG.exception("WASAPI loopback capture failed")
+                stop_capture.set()
             finally:
                 try:
                     process.stdin.close()
@@ -325,9 +375,11 @@ class StreamProcesses:
                     pass
 
         errors = threading.Thread(target=drain_errors, name="localcast-av-errors", daemon=True)
-        capture = threading.Thread(target=capture_pcm, name="localcast-av-audio", daemon=True)
+        capture = threading.Thread(target=capture_pcm, name="localcast-av-capture", daemon=True)
+        audio_writer = threading.Thread(target=write_pcm, name="localcast-av-writer", daemon=True)
         errors.start()
         capture.start()
+        audio_writer.start()
         LOG.info("Started combined H.264/AAC %s capture (PID %s, audio device %s)", container, process.pid, speaker_name)
         stream_eof = False
         try:
@@ -345,7 +397,9 @@ class StreamProcesses:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=2)
+            stop_capture.set()
             capture.join(timeout=2)
+            audio_writer.join(timeout=2)
             errors.join(timeout=2)
             with self._process_lock:
                 self._active_processes.pop(process.pid, None)
