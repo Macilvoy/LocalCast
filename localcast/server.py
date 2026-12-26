@@ -220,7 +220,7 @@ class StreamProcesses:
         sample_rate = int(self.config["audio"]["sample_rate"])
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
-            "-thread_queue_size", "2", "-f", "gdigrab", "-draw_mouse", "1",
+            "-thread_queue_size", "512", "-f", "gdigrab", "-draw_mouse", "1",
             "-framerate", str(fps), "-i", "desktop",
             "-thread_queue_size", "512", "-f", "f32le", "-ar", str(sample_rate),
             "-ac", "2", "-i", "pipe:0",
@@ -230,7 +230,7 @@ class StreamProcesses:
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
             "-g", str(fps * 2), "-keyint_min", str(fps * 2),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
-            "-max_interleave_delta", "100000", "-avoid_negative_ts", "make_zero",
+            "-max_interleave_delta", "0", "-avoid_negative_ts", "make_zero",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
             "-frag_duration", "500000", "-flush_packets", "1",
             "-f", "mp4", "pipe:1",
