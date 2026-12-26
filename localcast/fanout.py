@@ -149,15 +149,26 @@ class SharedAvStream:
         with self._condition:
             self._stop.set()
             for chunks in self._subscribers.values():
-                try:
-                    chunks.put_nowait(_END)
-                except queue.Full:
-                    pass
+                self._finish_queue(chunks)
             self._subscribers.clear()
             self._condition.notify_all()
             thread = self._thread
         if thread and thread is not threading.current_thread():
             thread.join(timeout=5)
+
+    @staticmethod
+    def _finish_queue(chunks: queue.Queue) -> None:
+        # A full queue must not prevent a blocked HTTP iterator from being
+        # released. Drop stale payloads for a subscriber being disconnected.
+        while True:
+            try:
+                chunks.get_nowait()
+            except queue.Empty:
+                break
+        try:
+            chunks.put_nowait(_END)
+        except queue.Full:
+            pass
 
     def _broadcast(self, payload: bytes) -> None:
         failed = []
@@ -170,10 +181,7 @@ class SharedAvStream:
             for token in failed:
                 chunks = self._subscribers.pop(token, None)
                 if chunks is not None:
-                    try:
-                        chunks.put_nowait(_END)
-                    except queue.Full:
-                        pass
+                    self._finish_queue(chunks)
                 LOG.warning("Disconnecting slow A/V viewer (subscriber=%s, queue_limit=%d)", token, self._queue_size)
             if not self._subscribers:
                 self._stop.set()
@@ -223,6 +231,7 @@ class SharedAvStream:
             LOG.exception("Shared A/V producer failed")
             with self._condition:
                 for chunks in self._subscribers.values():
+                    self._finish_queue(chunks)
                     try:
                         chunks.put_nowait(exc)
                     except queue.Full:
@@ -241,10 +250,7 @@ class SharedAvStream:
                     LOG.debug("Error closing shared A/V source", exc_info=True)
             with self._condition:
                 for chunks in self._subscribers.values():
-                    try:
-                        chunks.put_nowait(_END)
-                    except queue.Full:
-                        pass
+                    self._finish_queue(chunks)
                 self._subscribers.clear()
                 self._thread = None
                 self._profile = None
