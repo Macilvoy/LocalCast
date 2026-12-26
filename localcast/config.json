@@ -45,5 +45,10 @@
   "audio": {
     "bitrate": "192k",
     "sample_rate": 48000
+  },
+  "rtsp": {
+    "server": "tools/mediamtx/mediamtx.exe",
+    "port": 8554,
+    "path": "live"
   }
 }

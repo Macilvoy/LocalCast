@@ -1,0 +1,10 @@
+# MediaMTX accepts FFmpeg's RTSP publisher on the local LAN.
+logLevel: warn
+rtsp: true
+rtspAddress: :8554
+rtspTransports: [udp, tcp]
+rtpAddress: :8000
+rtcpAddress: :8001
+paths:
+  all_others:
+    source: publisher

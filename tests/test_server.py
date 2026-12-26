@@ -230,6 +230,16 @@ class LocalCastHttpTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(response.read(), b"ok\n")
 
+    def test_rtsp_status_endpoint(self):
+        self.connection.request("GET", "/rtsp/status")
+        response = self.connection.getresponse()
+        self.assertEqual(response.status, 200)
+        import json
+        payload = json.loads(response.read())
+        self.assertFalse(payload["running"])
+        self.assertEqual(payload["port"], 8554)
+        self.assertEqual(payload["path"], "live")
+
     def test_unknown_path(self):
         self.connection.request("GET", "/missing")
         response = self.connection.getresponse()

@@ -7,3 +7,4 @@ venv/
 .coverage
 .DS_Store
 Thumbs.db
+tools/mediamtx/mediamtx.exe

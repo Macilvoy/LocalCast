@@ -235,7 +235,7 @@ class StreamProcesses:
         ]
 
 
-    def av_command(self, profile: str = "1080p60") -> list[str]:
+    def av_command(self, profile: str = "1080p60", gop_seconds: int = 2) -> list[str]:
         """Encode desktop video and WASAPI loopback audio into one MPEG-TS stream."""
         profiles = self.config.get("video_profiles", {})
         if profile not in profiles:
@@ -255,7 +255,7 @@ class StreamProcesses:
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
-            "-g", str(fps * 2), "-keyint_min", str(fps * 2),
+            "-g", str(fps * max(1, int(gop_seconds))), "-keyint_min", str(fps * max(1, int(gop_seconds))),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
             "-mpegts_flags", "+resend_headers", "-muxdelay", "0", "-muxpreload", "0",
             "-flush_packets", "1", "-f", "mpegts", "pipe:1",
@@ -289,7 +289,7 @@ class StreamProcesses:
             "-f", "mp4", "pipe:1",
         ]
 
-    def av_stream(self, profile: str = "1080p60", device_name: str | None = None, container: str = "mpegts"):
+    def av_stream(self, profile: str = "1080p60", device_name: str | None = None, container: str = "mpegts", gop_seconds: int = 2):
         """Capture desktop plus WASAPI loopback and mux H.264/AAC into MPEG-TS or fragmented MP4."""
         import soundcard as sc
         sample_rate = int(self.config["audio"]["sample_rate"])
@@ -311,7 +311,7 @@ class StreamProcesses:
         self.check_ffmpeg()
         if container not in ("mpegts", "mp4"):
             raise ValueError(f"Unsupported A/V container: {container}")
-        command = self.av_mp4_command(profile) if container == "mp4" else self.av_command(profile)
+        command = self.av_mp4_command(profile) if container == "mp4" else self.av_command(profile, gop_seconds=gop_seconds)
         process = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, bufsize=0,
@@ -711,6 +711,10 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self._send_text(200, "ok\n")
             return
 
+        if path == "/rtsp/status":
+            self._send_text(200, json.dumps(self.server.rtsp.status()), "application/json; charset=utf-8")
+            return
+
 
         if path == "/dlna/device.xml":
             self._send_text(200, self.server.dlna.device_xml(), "text/xml; charset=utf-8")
@@ -875,6 +879,23 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             "/dlna/control/content-directory": "content-directory",
             "/dlna/control/connection-manager": "connection-manager",
         }
+        if parsed.path in ("/rtsp/start", "/rtsp/stop"):
+            if parsed.path == "/rtsp/stop":
+                self.server.rtsp.stop()
+                self._send_text(200, json.dumps(self.server.rtsp.status()), "application/json; charset=utf-8")
+                return
+            from urllib.parse import parse_qs
+            query = parse_qs(parsed.query)
+            profile = query.get("profile", ["1080p60"])[0]
+            device = query.get("device", [None])[0]
+            try:
+                result = self.server.rtsp.start(profile, device)
+                self._send_text(200, json.dumps(result), "application/json; charset=utf-8")
+            except (KeyError, ValueError, RuntimeError, OSError) as exc:
+                LOG.warning("Unable to start RTSP output: %s", exc)
+                self._send_text(503, json.dumps({"error": str(exc)}), "application/json; charset=utf-8")
+            return
+
         service = services.get(parsed.path)
         if service is None:
             self._send_text(404, "Not found")
@@ -965,6 +986,8 @@ class LocalCastServer(ThreadingHTTPServer):
     def __init__(self, address, handler, config):
         super().__init__(address, handler)
         self.streams = StreamProcesses(config)
+        from .rtsp import RtspOutput
+        self.rtsp = RtspOutput(config, self.streams)
         from .dlna import DlnaMediaServer
         dlna_host = preferred_local_address() or "127.0.0.1"
         self.dlna = DlnaMediaServer(dlna_host, self.server_port)
@@ -995,6 +1018,7 @@ def main() -> int:
     except KeyboardInterrupt:
         LOG.info("Stopping LocalCast...")
     finally:
+        server.rtsp.stop()
         server.dlna.stop()
         server.streams.stop_all()
         server.server_close()
