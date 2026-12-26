@@ -192,14 +192,15 @@ class SharedAvStream:
                 box_type = box[4:8]
                 if not init_complete:
                     if box_type == b"moof":
-                        self._init_segment = b"".join(init_parts)
-                        if not self._init_segment:
+                        init_segment = b"".join(init_parts)
+                        if not init_segment:
                             raise ValueError("Fragmented MP4 stream omitted its initialization segment")
                         init_complete = True
                         with self._condition:
+                            self._init_segment = init_segment
                             for chunks in self._subscribers.values():
                                 try:
-                                    chunks.put_nowait(self._init_segment)
+                                    chunks.put_nowait(init_segment)
                                 except queue.Full:
                                     pass
                             self._condition.notify_all()
