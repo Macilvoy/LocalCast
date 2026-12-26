@@ -1,0 +1,92 @@
+import threading
+import unittest
+
+from localcast.fanout import SharedAvStream, StreamBusyError
+
+
+def box(kind: bytes, payload: bytes = b"x") -> bytes:
+    size = 8 + len(payload)
+    return size.to_bytes(4, "big") + kind + payload
+
+
+class SharedAvStreamTests(unittest.TestCase):
+    def test_two_viewers_share_one_capture_and_receive_valid_init_and_fragments(self):
+        source_started = threading.Event()
+        release_source = threading.Event()
+        source_calls = []
+
+        def source(profile, device):
+            source_calls.append((profile, device))
+            yield box(b"ftyp", b"iso6")
+            yield box(b"moov", b"init")
+            yield box(b"moof", b"fragment-1")
+            yield box(b"mdat", b"media-1")
+            source_started.set()
+            release_source.wait(2)
+            yield box(b"moof", b"fragment-2")
+            yield box(b"mdat", b"media-2")
+
+        hub = SharedAvStream(source)
+        first = hub.subscribe("1080p60", "default")
+        self.assertTrue(source_started.wait(1))
+        second = hub.subscribe("1080p60", None)
+
+        release_source.set()
+        first_items = list(first)
+        second_items = list(second)
+        self.assertEqual(source_calls, [("1080p60", "default")])
+        self.assertEqual(first_items[0], box(b"ftyp", b"iso6") + box(b"moov", b"init"))
+        self.assertEqual(second_items[0], first_items[0])
+        self.assertEqual(first_items[1], box(b"moof", b"fragment-1") + box(b"mdat", b"media-1"))
+        self.assertEqual(second_items[1], first_items[1])
+
+    def test_late_joiner_gets_cached_init_before_next_complete_fragment(self):
+        source_ready = threading.Event()
+        release_source = threading.Event()
+
+        def source(profile, device):
+            yield box(b"ftyp", b"iso6")
+            yield box(b"moov", b"init")
+            yield box(b"moof", b"first")
+            yield box(b"mdat", b"first-media")
+            source_ready.set()
+            release_source.wait(2)
+            yield box(b"moof", b"second")
+            yield box(b"mdat", b"second-media")
+
+        hub = SharedAvStream(source)
+        first = hub.subscribe("1080p60", None)
+        self.assertTrue(source_ready.wait(1))
+        second = hub.subscribe("1080p60", None)
+        release_source.set()
+
+        first_items = list(first)
+        second_items = list(second)
+        init_segment = box(b"ftyp", b"iso6") + box(b"moov", b"init")
+        self.assertEqual(second_items[0], init_segment)
+        self.assertEqual(second_items[1], box(b"moof", b"first") + box(b"mdat", b"first-media"))
+        self.assertEqual(first_items[0], init_segment)
+
+    def test_incompatible_profile_is_rejected_instead_of_starting_second_encoder(self):
+        source_ready = threading.Event()
+        release_source = threading.Event()
+
+        def source(profile, device):
+            yield box(b"ftyp")
+            yield box(b"moov")
+            yield box(b"moof")
+            yield box(b"mdat")
+            source_ready.set()
+            release_source.wait(2)
+
+        hub = SharedAvStream(source)
+        first = hub.subscribe("1080p60", None)
+        self.assertTrue(source_ready.wait(1))
+        with self.assertRaises(StreamBusyError):
+            hub.subscribe("720p60", None)
+        release_source.set()
+        list(first)
+
+
+if __name__ == "__main__":
+    unittest.main()
