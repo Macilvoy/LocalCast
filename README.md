@@ -74,6 +74,9 @@ The H.264 target is a product target, not a guarantee of 60 displayed frames per
 - `/video.mp4?profile=480p24` — H.264 fragmented-MP4 stream, 480p / 24 FPS
 - `/video.mjpg?profile=480p15` — compatibility MJPEG stream, 480p / 15 FPS
 - `/dlna/live.ts` — H.264/AAC MPEG-TS stream for DLNA players (default 1080p60)
+- `GET /rtsp/status` — RTSP publisher state and the LAN URL
+- `POST /rtsp/start?profile=1080p60` — start RTSP output (same capture profiles as the browser player)
+- `POST /rtsp/stop` — stop RTSP output and release the desktop/audio capture
 - `/audio-devices` — available Windows playback devices (JSON)
 - `/audio.mp3?device=DEVICE_NAME` — system audio from the selected playback device
 - `/health` — health response
