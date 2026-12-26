@@ -90,6 +90,11 @@ class SharedAvStream:
         if pending:
             LOG.warning("Discarding %d trailing bytes after fragmented-MP4 EOF", len(pending))
 
+    @property
+    def is_active(self) -> bool:
+        with self._condition:
+            return self._thread is not None and self._thread.is_alive()
+
     def subscribe(self, profile: str, device: str | None, ready_timeout: float = 20.0) -> StreamSubscription:
         requested_device = device or "default"
         deadline = time.monotonic() + ready_timeout
