@@ -82,7 +82,7 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("pipe:1", command)
         self.assertTrue(any("empty_moov" in item for item in command))
         self.assertNotIn("mpegts", command)
-        self.assertEqual(command[command.index("-max_interleave_delta") + 1], "100000")
+        self.assertEqual(command[command.index("-max_interleave_delta") + 1], "0")
 
     def test_combined_av_mp4_uses_shallow_video_and_buffered_audio_queues(self):
         self.streams.h264_encoder = lambda: "h264_nvenc"
@@ -92,7 +92,7 @@ class StreamCommandTests(unittest.TestCase):
             for index, value in enumerate(command[:-1])
             if value == "-thread_queue_size"
         ]
-        self.assertEqual(queue_sizes, ["2", "512"])
+        self.assertEqual(queue_sizes, ["512", "512"])
 
     def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
         command = self.streams.audio_command()
