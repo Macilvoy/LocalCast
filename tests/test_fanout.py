@@ -67,6 +67,62 @@ class SharedAvStreamTests(unittest.TestCase):
         self.assertEqual(second_items[1], box(b"moof", b"first") + box(b"mdat", b"first-media"))
         self.assertEqual(first_items[0], init_segment)
 
+    def test_slow_viewer_is_dropped_without_blocking_fast_viewer(self):
+        source_ready = threading.Event()
+        release_source = threading.Event()
+
+        def source(profile, device):
+            yield box(b"ftyp")
+            yield box(b"moov")
+            yield box(b"moof", b"initial")
+            yield box(b"mdat", b"initial-media")
+            source_ready.set()
+            release_source.wait(2)
+            for index in range(8):
+                yield box(b"moof", str(index).encode())
+                yield box(b"mdat", b"media")
+
+        hub = SharedAvStream(source, queue_size=2)
+        slow = hub.subscribe("1080p60", None)
+        self.assertTrue(source_ready.wait(1))
+        fast = hub.subscribe("1080p60", None)
+        received = []
+
+        def drain_fast():
+            received.extend(list(fast))
+
+        reader = threading.Thread(target=drain_fast, daemon=True)
+        reader.start()
+        release_source.set()
+        reader.join(timeout=3)
+        self.assertFalse(reader.is_alive())
+        self.assertGreaterEqual(len(received), 3)
+        # Overflow closes only the slow subscriber's iterator.
+        self.assertEqual(list(slow), [])
+
+    def test_last_viewer_disconnect_stops_shared_source(self):
+        source_ready = threading.Event()
+        source_closed = threading.Event()
+
+        def source(profile, device):
+            try:
+                yield box(b"ftyp")
+                yield box(b"moov")
+                yield box(b"moof")
+                yield box(b"mdat")
+                source_ready.set()
+                while True:
+                    yield box(b"moof")
+                    yield box(b"mdat")
+            finally:
+                source_closed.set()
+
+        hub = SharedAvStream(source)
+        viewer = hub.subscribe("1080p60", None)
+        self.assertTrue(source_ready.wait(1))
+        viewer.close()
+        self.assertTrue(source_closed.wait(2))
+
     def test_incompatible_profile_is_rejected_instead_of_starting_second_encoder(self):
         source_ready = threading.Event()
         release_source = threading.Event()
