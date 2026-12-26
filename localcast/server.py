@@ -684,15 +684,24 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self.send_header("Pragma", "no-cache")
             self.send_header("Connection", "close")
             self.end_headers()
+            stream_started = time.monotonic()
+            bytes_sent = 0
+            end_reason = "ffmpeg_eof"
             try:
                 for payload in self.streams.av_stream(profile, device, container="mp4"):
                     self.wfile.write(payload)
                     self.wfile.flush()
+                    bytes_sent += len(payload)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-                LOG.info("Browser disconnected from combined A/V stream")
+                end_reason = "client_disconnect"
             except (OSError, RuntimeError) as exc:
+                end_reason = "server_or_stream_error"
                 LOG.warning("Combined A/V stream ended: %s", exc)
             finally:
+                LOG.info(
+                    "Combined A/V HTTP session ended (client=%s, reason=%s, bytes=%d, duration=%.2fs)",
+                    self.client_address[0], end_reason, bytes_sent, time.monotonic() - stream_started,
+                )
                 self.close_connection = True
             return
 
