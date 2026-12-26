@@ -30,6 +30,8 @@ class RtspOutputTests(unittest.TestCase):
         self.assertIn("pipe:0", command)
         self.assertIn("rtsp://127.0.0.1:8554/live", command)
         self.assertIn("-muxdelay", command)
+        self.assertEqual(command[command.index("-probesize") + 1], "32768")
+        self.assertEqual(command[command.index("-analyzeduration") + 1], "100000")
 
     def test_rtsp_capture_uses_one_second_gop(self):
         self.streams.h264_encoder = lambda: "libx264"
