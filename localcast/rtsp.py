@@ -153,7 +153,7 @@ class RtspOutput:
         if publisher is None or publisher.stdin is None:
             return
         try:
-            for payload in self.streams.av_stream(profile, device, container="mpegts"):
+            for payload in self.streams.av_stream(profile, device, container="mpegts", gop_seconds=1):
                 if self._stopping.is_set() or publisher.poll() is not None:
                     break
                 publisher.stdin.write(payload)
