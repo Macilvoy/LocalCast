@@ -105,7 +105,8 @@ class StreamProcesses:
         with self._capture_guard:
             if self._av_session_lock.locked():
                 raise StreamBusyError("The DLNA A/V capture is active. Disconnect it before starting browser playback.")
-            return self._av_fanout.subscribe(profile, device_name)
+            effective_device = device_name if device_name is not None else self.config["audio"].get("device", "default")
+            return self._av_fanout.subscribe(profile, effective_device)
 
     def stop_av_fanout(self) -> None:
         self._av_fanout.stop()
