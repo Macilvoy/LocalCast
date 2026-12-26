@@ -15,7 +15,7 @@ LocalCast streams your Windows desktop and system audio to a television over you
 
 ## Panasonic Audio Video Sharing (DLNA)
 
-LocalCast also advertises itself as a UPnP/DLNA media server on the local network. On the TV, enable **Settings → System → More → Audio Video Sharing**, then open **Sources → Audio Video Sharing**. Select **LocalCast Desktop Stream**, then open **Live Desktop + Audio**. This route uses one H.264 Baseline + AAC MPEG-TS stream rather than separate MJPEG and MP3 browser streams.
+LocalCast also advertises itself as a UPnP/DLNA media server on the local network. On the TV, enable **Settings → System → More → Audio Video Sharing**, then open **Sources → Audio Video Sharing**. Select **LocalCast Desktop Stream**, then open **Live Desktop + Audio**. This route uses one H.264 Baseline + AAC MPEG-TS stream.
 
 The live item is intentionally exposed as a continuous HTTP media resource. Some DLNA televisions only accept finite files from a media server, so live playback compatibility is not guaranteed until tested on the actual TV. If the item appears but does not start, or starts and stops, use the browser player as a fallback and report the TV's exact behavior.
 
@@ -23,13 +23,13 @@ DLNA discovery uses UDP multicast port 1900; media playback uses the configured 
 
 ## Requirements and setup
 
-Windows 10/11, Python 3.11+, FFmpeg with `gdigrab` and `libmp3lame`, and PC/TV on the same LAN. LocalCast uses the `soundcard` Python package for native Windows WASAPI loopback capture; FFmpeg only encodes the captured PCM as MP3. Install FFmpeg from [ffmpeg.org](https://ffmpeg.org/download.html) and add it to PATH.
+Windows 10/11, Python 3.11+, FFmpeg with `gdigrab` and AAC encoding support, and PC/TV on the same LAN. LocalCast uses the `soundcard` Python package for native Windows WASAPI loopback capture. Install FFmpeg from [ffmpeg.org](https://ffmpeg.org/download.html) and add it to PATH.
 
 Run `install.bat`, then `start-localcast.bat`, and open the printed LAN URL on the TV. Tap the video once if the browser blocks audible playback. Allow Windows Firewall access on **Private networks only**.
 
-## Audio troubleshooting
+## Audio capture
 
-LocalCast lists the Windows playback/render devices in the TV player’s **Audio output** selector. Choose the PC speakers, HDMI output, TV audio device, or another available Windows output; changing the selection restarts audio capture using that device. The default Windows output is preselected. Capture uses native WASAPI loopback, then encodes it as MP3. Windows must be actively playing through the selected output. You can also set `audio.device` in `localcast/config.json` to a device name as the startup default. Audio is MP3 at 192 kbps / 48 kHz. If capture cannot start, the server returns an HTTP error and logs the cause instead of silently serving an empty stream. Some older TV browsers may not support continuous MP3 streams reliably.
+LocalCast captures the Windows playback/render device configured by `audio.device` in `localcast/config.json` through native WASAPI loopback. AAC audio is carried in the same fragmented-MP4 stream as H.264 video at 48 kHz. Windows must be actively playing through the selected output.
 
 ## Video performance and compatibility
 
