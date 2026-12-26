@@ -90,6 +90,32 @@ class StreamProcesses:
         self.config = config
         self.ffmpeg = str(config.get("ffmpeg", "ffmpeg"))
         self._h264_encoder_cache: str | None = None
+        self._av_session_lock = threading.Lock()
+        self._process_lock = threading.Lock()
+        self._active_processes: dict[int, subprocess.Popen] = {}
+
+    def acquire_av_session(self) -> bool:
+        """Allow only one desktop+audio capture at a time."""
+        return self._av_session_lock.acquire(blocking=False)
+
+    def release_av_session(self) -> None:
+        if self._av_session_lock.locked():
+            self._av_session_lock.release()
+
+    def stop_all(self) -> None:
+        """Terminate any FFmpeg children still registered during server shutdown."""
+        with self._process_lock:
+            processes = list(self._active_processes.values())
+        for process in processes:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+                except OSError:
+                    LOG.exception("Unable to stop FFmpeg process %s", process.pid)
 
     def h264_encoder(self) -> str:
         """Prefer NVENC, but verify this FFmpeg build and GPU can encode."""
@@ -264,6 +290,8 @@ class StreamProcesses:
             stderr=subprocess.PIPE, bufsize=0,
         )
         assert process.stdin is not None and process.stdout is not None and process.stderr is not None
+        with self._process_lock:
+            self._active_processes[process.pid] = process
 
         def drain_errors():
             for raw_line in iter(process.stderr.readline, b""):
@@ -313,6 +341,8 @@ class StreamProcesses:
                     process.wait(timeout=2)
             capture.join(timeout=2)
             errors.join(timeout=2)
+            with self._process_lock:
+                self._active_processes.pop(process.pid, None)
             if stream_eof:
                 LOG.error("Combined A/V stream ended because FFmpeg closed stdout (exit code %s)", process.returncode)
             else:
@@ -618,10 +648,14 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             profile = query.get("profile", ["1080p60"])[0]
             device = query.get("device", [None])[0]
+            if not self.streams.acquire_av_session():
+                self._send_text(503, "Another desktop/audio stream is already active. Close the other viewer and retry.\n")
+                return
             try:
                 self.streams.av_command(profile)
                 self.streams.check_ffmpeg()
             except (KeyError, ValueError, RuntimeError) as exc:
+                self.streams.release_av_session()
                 self._send_text(400, str(exc))
                 return
             self.send_response(200)
@@ -640,6 +674,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             except (OSError, RuntimeError) as exc:
                 LOG.warning("DLNA stream ended: %s", exc)
             finally:
+                self.streams.release_av_session()
                 self.close_connection = True
             return
 
@@ -672,10 +707,14 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             profile = query.get("profile", ["1080p60"])[0]
             device = query.get("device", [None])[0]
+            if not self.streams.acquire_av_session():
+                self._send_text(503, "Another desktop/audio stream is already active. Close the other viewer and retry.\n")
+                return
             try:
                 self.streams.av_mp4_command(profile)
                 self.streams.check_ffmpeg()
             except (KeyError, ValueError, RuntimeError) as exc:
+                self.streams.release_av_session()
                 self._send_text(400, str(exc))
                 return
             self.send_response(200)
@@ -702,6 +741,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
                     "Combined A/V HTTP session ended (client=%s, reason=%s, bytes=%d, duration=%.2fs)",
                     self.client_address[0], end_reason, bytes_sent, time.monotonic() - stream_started,
                 )
+                self.streams.release_av_session()
                 self.close_connection = True
             return
 
@@ -876,6 +916,7 @@ def main() -> int:
         LOG.info("Stopping LocalCast...")
     finally:
         server.dlna.stop()
+        server.streams.stop_all()
         server.server_close()
     return 0
 
