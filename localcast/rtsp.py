@@ -85,8 +85,11 @@ class RtspOutput:
                     "or set rtsp.server in localcast/config.json."
                 )
             self.streams.av_command(profile)  # Validate the requested profile before reserving capture.
-            if not self.streams.acquire_av_session():
-                raise RuntimeError("Another browser or DLNA A/V stream is active. Disconnect it before starting RTSP.")
+            deadline = time.monotonic() + 3.0
+            while not self.streams.acquire_av_session():
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Another browser or DLNA A/V stream is active. Close its viewer and retry RTSP.")
+                time.sleep(0.1)
             self._reserved = True
             try:
                 self._stopping.clear()
