@@ -84,12 +84,44 @@ def preferred_local_address() -> str | None:
 
 
 class StreamProcesses:
-    """Runs one FFmpeg process per connected stream client."""
+    """Manages FFmpeg capture processes and the single shared desktop/audio session."""
 
     def __init__(self, config: dict[str, Any]):
         self.config = config
         self.ffmpeg = str(config.get("ffmpeg", "ffmpeg"))
         self._h264_encoder_cache: str | None = None
+        self._av_session_lock = threading.Lock()
+        self._process_lock = threading.Lock()
+        self._active_processes: dict[int, subprocess.Popen] = {}
+
+    def acquire_av_session(self, timeout: float = 0.0) -> bool:
+        """Allow one desktop+audio capture, optionally waiting for a handoff."""
+        if timeout <= 0:
+            return self._av_session_lock.acquire(blocking=False)
+        return self._av_session_lock.acquire(timeout=timeout)
+
+    def release_av_session(self) -> None:
+        if self._av_session_lock.locked():
+            self._av_session_lock.release()
+
+    def stop_all(self) -> None:
+        """Terminate any FFmpeg children still registered during server shutdown."""
+        with self._process_lock:
+            processes = list(self._active_processes.values())
+        for process in processes:
+            try:
+                if process.poll() is None:
+                    try:
+                        process.terminate()
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=2)
+            except OSError:
+                LOG.exception("Unable to stop FFmpeg process %s", process.pid)
+            finally:
+                with self._process_lock:
+                    self._active_processes.pop(process.pid, None)
 
     def h264_encoder(self) -> str:
         """Prefer NVENC, but verify this FFmpeg build and GPU can encode."""
@@ -230,7 +262,7 @@ class StreamProcesses:
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
             "-g", str(fps * 2), "-keyint_min", str(fps * 2),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
-            "-max_interleave_delta", "0", "-avoid_negative_ts", "make_zero",
+            "-max_interleave_delta", "100000", "-avoid_negative_ts", "make_zero",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
             "-frag_duration", "500000", "-flush_packets", "1",
             "-f", "mp4", "pipe:1",
@@ -264,41 +296,97 @@ class StreamProcesses:
             stderr=subprocess.PIPE, bufsize=0,
         )
         assert process.stdin is not None and process.stdout is not None and process.stderr is not None
+        with self._process_lock:
+            self._active_processes[process.pid] = process
 
         def drain_errors():
             for raw_line in iter(process.stderr.readline, b""):
                 line = raw_line.decode("utf-8", errors="replace").strip()
                 if line:
-                    LOG.warning("FFmpeg DLNA encoder: %s", line)
+                    LOG.warning("FFmpeg A/V encoder: %s", line)
+
+        # Keep WASAPI reads independent from FFmpeg pipe writes. A blocked pipe
+        # must not prevent the loopback client from draining its real-time buffer.
+        import queue
+        audio_queue: queue.Queue[Any] = queue.Queue(maxsize=8)
+        capture_finished = threading.Event()
+        stop_capture = threading.Event()
+        dropped_audio_frames = 0
 
         def capture_pcm():
+            nonlocal dropped_audio_frames
             try:
                 with _com_apartment():
-                    with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=4096) as recorder:
-                        while process.poll() is None:
+                    # SoundCard recommends a larger OS buffer than each record()
+                    # request; read 4096-frame chunks from a 16384-frame buffer.
+                    with loopback.recorder(samplerate=sample_rate, channels=2, blocksize=16384) as recorder:
+                        while process.poll() is None and not stop_capture.is_set():
                             samples = recorder.record(numframes=4096)
-                            if samples is not None and len(samples):
-                                process.stdin.write(samples.astype("float32", copy=False).tobytes())
+                            if samples is None or not len(samples):
+                                continue
+                            try:
+                                audio_queue.put_nowait(samples)
+                            except queue.Full:
+                                # Preserve live sync instead of building an
+                                # ever-growing audio delay behind a slow pipe.
+                                try:
+                                    stale = audio_queue.get_nowait()
+                                    dropped_audio_frames += len(stale)
+                                except queue.Empty:
+                                    pass
+                                try:
+                                    audio_queue.put_nowait(samples)
+                                except queue.Full:
+                                    dropped_audio_frames += len(samples)
+            except Exception:
+                if process.poll() is None and not stop_capture.is_set():
+                    LOG.exception("WASAPI loopback capture failed")
+            finally:
+                capture_finished.set()
+                if dropped_audio_frames:
+                    LOG.warning(
+                        "Dropped %d stale loopback audio frames to preserve live sync",
+                        dropped_audio_frames,
+                    )
+
+        def write_pcm():
+            try:
+                while not capture_finished.is_set() or not audio_queue.empty():
+                    if process.poll() is not None:
+                        break
+                    try:
+                        samples = audio_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
+                    payload = memoryview(samples.astype("float32", copy=False).tobytes())
+                    while payload:
+                        written = process.stdin.write(payload)
+                        if written is None or written <= 0:
+                            raise BrokenPipeError("FFmpeg audio pipe accepted no data")
+                        payload = payload[written:]
             except (BrokenPipeError, OSError):
                 if process.poll() is None:
-                    LOG.exception("DLNA audio input pipe failed")
-            except Exception:
-                LOG.exception("DLNA WASAPI loopback capture failed")
+                    LOG.exception("A/V audio input pipe failed")
+                stop_capture.set()
             finally:
                 try:
                     process.stdin.close()
                 except OSError:
                     pass
 
-        errors = threading.Thread(target=drain_errors, name="localcast-dlna-errors", daemon=True)
-        capture = threading.Thread(target=capture_pcm, name="localcast-dlna-audio", daemon=True)
+        errors = threading.Thread(target=drain_errors, name="localcast-av-errors", daemon=True)
+        capture = threading.Thread(target=capture_pcm, name="localcast-av-capture", daemon=True)
+        audio_writer = threading.Thread(target=write_pcm, name="localcast-av-writer", daemon=True)
         errors.start()
         capture.start()
+        audio_writer.start()
         LOG.info("Started combined H.264/AAC %s capture (PID %s, audio device %s)", container, process.pid, speaker_name)
+        stream_eof = False
         try:
             while True:
                 chunk = process.stdout.read(16 * 1024)
                 if not chunk:
+                    stream_eof = True
                     break
                 yield chunk
         finally:
@@ -309,9 +397,17 @@ class StreamProcesses:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=2)
+            stop_capture.set()
             capture.join(timeout=2)
+            audio_writer.join(timeout=2)
             errors.join(timeout=2)
-            LOG.info("Stopped DLNA capture")
+            with self._process_lock:
+                self._active_processes.pop(process.pid, None)
+            if stream_eof:
+                LOG.error("Combined A/V stream ended because FFmpeg closed stdout (exit code %s)", process.returncode)
+            else:
+                LOG.info("Combined A/V client disconnected; FFmpeg stopped (exit code %s)", process.returncode)
+            LOG.info("Stopped combined A/V capture")
 
     def audio_command(self) -> list[str]:
         """Encode float PCM from the native WASAPI loopback capture into MP3.
@@ -612,10 +708,14 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             profile = query.get("profile", ["1080p60"])[0]
             device = query.get("device", [None])[0]
+            if not self.streams.acquire_av_session(timeout=3.0):
+                self._send_text(503, "Another desktop/audio stream is already active. Close the other viewer and retry.\n")
+                return
             try:
                 self.streams.av_command(profile)
                 self.streams.check_ffmpeg()
             except (KeyError, ValueError, RuntimeError) as exc:
+                self.streams.release_av_session()
                 self._send_text(400, str(exc))
                 return
             self.send_response(200)
@@ -634,6 +734,7 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             except (OSError, RuntimeError) as exc:
                 LOG.warning("DLNA stream ended: %s", exc)
             finally:
+                self.streams.release_av_session()
                 self.close_connection = True
             return
 
@@ -666,10 +767,14 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             profile = query.get("profile", ["1080p60"])[0]
             device = query.get("device", [None])[0]
+            if not self.streams.acquire_av_session(timeout=8.0):
+                self._send_text(503, "Another desktop/audio stream is still active. Retry after the current viewer disconnects.\n")
+                return
             try:
                 self.streams.av_mp4_command(profile)
                 self.streams.check_ffmpeg()
             except (KeyError, ValueError, RuntimeError) as exc:
+                self.streams.release_av_session()
                 self._send_text(400, str(exc))
                 return
             self.send_response(200)
@@ -678,15 +783,25 @@ class LocalCastHandler(BaseHTTPRequestHandler):
             self.send_header("Pragma", "no-cache")
             self.send_header("Connection", "close")
             self.end_headers()
+            stream_started = time.monotonic()
+            bytes_sent = 0
+            end_reason = "ffmpeg_eof"
             try:
                 for payload in self.streams.av_stream(profile, device, container="mp4"):
                     self.wfile.write(payload)
                     self.wfile.flush()
+                    bytes_sent += len(payload)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-                LOG.info("Browser disconnected from combined A/V stream")
+                end_reason = "client_disconnect"
             except (OSError, RuntimeError) as exc:
+                end_reason = "server_or_stream_error"
                 LOG.warning("Combined A/V stream ended: %s", exc)
             finally:
+                LOG.info(
+                    "Combined A/V HTTP session ended (client=%s, reason=%s, bytes=%d, duration=%.2fs)",
+                    self.client_address[0], end_reason, bytes_sent, time.monotonic() - stream_started,
+                )
+                self.streams.release_av_session()
                 self.close_connection = True
             return
 
@@ -861,6 +976,7 @@ def main() -> int:
         LOG.info("Stopping LocalCast...")
     finally:
         server.dlna.stop()
+        server.streams.stop_all()
         server.server_close()
     return 0
 

@@ -27,6 +27,54 @@ class StreamCommandTests(unittest.TestCase):
         }
         self.streams = StreamProcesses(self.config)
 
+    def test_only_one_combined_av_session_can_be_active(self):
+        self.assertTrue(self.streams.acquire_av_session())
+        self.assertFalse(self.streams.acquire_av_session())
+        self.streams.release_av_session()
+        self.assertTrue(self.streams.acquire_av_session())
+        self.streams.release_av_session()
+
+    def test_combined_av_session_waits_for_previous_viewer_to_disconnect(self):
+        import threading
+        import time
+
+        self.assertTrue(self.streams.acquire_av_session())
+        acquired = threading.Event()
+        result = []
+
+        def acquire_after_release():
+            result.append(self.streams.acquire_av_session(timeout=1.0))
+            acquired.set()
+
+        waiter = threading.Thread(target=acquire_after_release)
+        waiter.start()
+        time.sleep(0.05)
+        self.streams.release_av_session()
+        self.assertTrue(acquired.wait(timeout=1.5))
+        waiter.join(timeout=1.0)
+        self.assertEqual(result, [True])
+        self.streams.release_av_session()
+
+    def test_stop_all_terminates_registered_ffmpeg_processes(self):
+        class FakeProcess:
+            pid = 12345
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        process = FakeProcess()
+        self.streams._active_processes[process.pid] = process
+        self.streams.stop_all()
+        self.assertEqual(process.returncode, 0)
+        self.assertNotIn(process.pid, self.streams._active_processes)
+
     def test_1080p_command(self):
         command = self.streams.video_command("1080p60")
         self.assertIn("scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2", command)
@@ -82,6 +130,17 @@ class StreamCommandTests(unittest.TestCase):
         self.assertIn("pipe:1", command)
         self.assertTrue(any("empty_moov" in item for item in command))
         self.assertNotIn("mpegts", command)
+        self.assertEqual(command[command.index("-max_interleave_delta") + 1], "100000")
+
+    def test_combined_av_mp4_uses_shallow_video_and_buffered_audio_queues(self):
+        self.streams.h264_encoder = lambda: "h264_nvenc"
+        command = self.streams.av_mp4_command("1080p60")
+        queue_sizes = [
+            command[index + 1]
+            for index, value in enumerate(command[:-1])
+            if value == "-thread_queue_size"
+        ]
+        self.assertEqual(queue_sizes, ["512", "512"])
 
     def test_audio_encodes_native_loopback_pcm_as_streaming_mp3(self):
         command = self.streams.audio_command()
