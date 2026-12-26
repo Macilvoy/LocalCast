@@ -52,7 +52,7 @@ class StreamCommandTests(unittest.TestCase):
         self.streams._active_processes[process.pid] = process
         self.streams.stop_all()
         self.assertEqual(process.returncode, 0)
-        self.assertIn(process.pid, self.streams._active_processes)
+        self.assertNotIn(process.pid, self.streams._active_processes)
 
     def test_1080p_command(self):
         command = self.streams.video_command("1080p60")
