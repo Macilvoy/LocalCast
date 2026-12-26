@@ -27,6 +27,33 @@ class StreamCommandTests(unittest.TestCase):
         }
         self.streams = StreamProcesses(self.config)
 
+    def test_only_one_combined_av_session_can_be_active(self):
+        self.assertTrue(self.streams.acquire_av_session())
+        self.assertFalse(self.streams.acquire_av_session())
+        self.streams.release_av_session()
+        self.assertTrue(self.streams.acquire_av_session())
+        self.streams.release_av_session()
+
+    def test_stop_all_terminates_registered_ffmpeg_processes(self):
+        class FakeProcess:
+            pid = 12345
+            returncode = None
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.returncode = 0
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        process = FakeProcess()
+        self.streams._active_processes[process.pid] = process
+        self.streams.stop_all()
+        self.assertEqual(process.returncode, 0)
+        self.assertIn(process.pid, self.streams._active_processes)
+
     def test_1080p_command(self):
         command = self.streams.video_command("1080p60")
         self.assertIn("scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2", command)
