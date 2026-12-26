@@ -170,15 +170,15 @@ class StreamProcesses:
         bitrate = str(video.get("bitrate", "2500k" if width <= 854 else "6000k" if width <= 1280 else "12000k"))
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
-            "-thread_queue_size", "2", "-f", "gdigrab", "-draw_mouse", "1", "-framerate", str(fps), "-i", "desktop",
+            "-f", "gdigrab", "-draw_mouse", "1", "-framerate", str(fps), "-i", "desktop",
             "-an", "-vf",
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
             "-profile:v", "baseline", "-level:v", "4.2",
-            "-g", str(fps), "-keyint_min", str(fps),
+            "-g", str(fps * 2), "-keyint_min", str(fps * 2),
             "-pix_fmt", "yuv420p", "-threads", "0",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-            "-frag_duration", "200000", "-f", "mp4", "pipe:1",
+            "-frag_duration", "500000", "-f", "mp4", "pipe:1",
         ]
 
 
@@ -194,7 +194,7 @@ class StreamProcesses:
         sample_rate = int(self.config["audio"]["sample_rate"])
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
-            "-thread_queue_size", "2", "-f", "gdigrab", "-draw_mouse", "1",
+            "-thread_queue_size", "512", "-f", "gdigrab", "-draw_mouse", "1",
             "-framerate", str(fps), "-i", "desktop",
             "-thread_queue_size", "512", "-f", "f32le", "-ar", str(sample_rate),
             "-ac", "2", "-i", "pipe:0",
@@ -202,7 +202,7 @@ class StreamProcesses:
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
-            "-g", str(fps), "-keyint_min", str(fps),
+            "-g", str(fps * 2), "-keyint_min", str(fps * 2),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
             "-mpegts_flags", "+resend_headers", "-muxdelay", "0", "-muxpreload", "0",
             "-flush_packets", "1", "-f", "mpegts", "pipe:1",
@@ -220,7 +220,7 @@ class StreamProcesses:
         sample_rate = int(self.config["audio"]["sample_rate"])
         return [
             self.ffmpeg, "-hide_banner", "-loglevel", "warning",
-            "-thread_queue_size", "2", "-f", "gdigrab", "-draw_mouse", "1",
+            "-thread_queue_size", "512", "-f", "gdigrab", "-draw_mouse", "1",
             "-framerate", str(fps), "-i", "desktop",
             "-thread_queue_size", "512", "-f", "f32le", "-ar", str(sample_rate),
             "-ac", "2", "-i", "pipe:0",
@@ -228,11 +228,11 @@ class StreamProcesses:
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
             *self.h264_video_args(bitrate, fps),
             "-profile:v", "baseline", "-level:v", "4.2", "-pix_fmt", "yuv420p",
-            "-g", str(fps), "-keyint_min", str(fps),
+            "-g", str(fps * 2), "-keyint_min", str(fps * 2),
             "-c:a", "aac", "-b:a", "128k", "-ar", str(sample_rate), "-ac", "2",
             "-max_interleave_delta", "0", "-avoid_negative_ts", "make_zero",
             "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-            "-frag_duration", "200000", "-flush_packets", "1",
+            "-frag_duration", "500000", "-flush_packets", "1",
             "-f", "mp4", "pipe:1",
         ]
 
