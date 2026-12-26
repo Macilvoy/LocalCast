@@ -35,7 +35,7 @@ class RtspOutput:
     def _binary_path(self) -> str | None:
         candidate = Path(self.binary)
         if not candidate.is_absolute():
-            candidate = Path.cwd() / candidate
+            candidate = Path(__file__).resolve().parent.parent / candidate
         if candidate.is_file():
             return str(candidate)
         return shutil.which(self.binary)
@@ -92,6 +92,7 @@ class RtspOutput:
                 time.sleep(0.1)
             self._reserved = True
             try:
+                self._assert_port_available()
                 self._stopping.clear()
                 self._error = None
                 self._server = subprocess.Popen(
@@ -131,6 +132,15 @@ class RtspOutput:
             "-c", "copy", "-muxdelay", "0", "-f", "rtsp",
             "-rtsp_transport", "tcp", url,
         ]
+
+    def _assert_port_available(self) -> None:
+        probe = socket.socket()
+        try:
+            probe.bind(("0.0.0.0", self.port))
+        except OSError as exc:
+            raise RuntimeError(f"RTSP port {self.port} is already in use. Stop the other service or change the MediaMTX port.") from exc
+        finally:
+            probe.close()
 
     def _wait_for_server(self) -> None:
         deadline = time.monotonic() + 8
