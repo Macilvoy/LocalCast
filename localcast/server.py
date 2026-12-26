@@ -116,6 +116,9 @@ class StreamProcesses:
                     process.wait(timeout=2)
                 except OSError:
                     LOG.exception("Unable to stop FFmpeg process %s", process.pid)
+            finally:
+                with self._process_lock:
+                    self._active_processes.pop(process.pid, None)
 
     def h264_encoder(self) -> str:
         """Prefer NVENC, but verify this FFmpeg build and GPU can encode."""
